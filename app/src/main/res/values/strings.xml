@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">OMZOO CRM</string>
+    <string name="tagline_security_mode">Mode 1 • Security Operations</string>
+    <string name="tagline_hospitality_mode">Mode 2 • Restaurant / Hotel / Cafe</string>
+    <string name="tagline_shops_mode">Mode 3 • Shop\'s (Icecream / Colddrink / Grocery)</string>
+    <string name="mode_select_title">Mode Select</string>
+    <string name="mode_security">Security</string>
+    <string name="mode_hospitality">Restaurant / Hotel / Cafe</string>
+    <string name="mode_shops">Shop\'s</string>
+    <string name="brand_select_title">Select Brand</string>
+    <string name="role_select_title">Select Role</string>
+    <string name="label_mobile_number">Mobile Number</string>
+    <string name="hint_mobile_number">e.g. 9876543210</string>
+    <string name="label_password">Password</string>
+    <string name="hint_password">Enter password</string>
+    <string name="btn_sign_in_google">Sign in with Google</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="cd_open_menu">Open navigation menu</string>
+    <string name="cd_omzoo_logo">OMZOO CRM logo</string>
+    <string name="error_generic_firestore">Unable to sync workspace data. Please try again.</string>
+</resources>

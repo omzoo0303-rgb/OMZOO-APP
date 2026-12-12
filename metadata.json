@@ -1,0 +1,6 @@
+{
+  "name": "OMZOO CRM",
+  "description": "OMZOO CRM Phase 0 with Malik Login, adaptive sidebar/topbar navigation, real-time sales/baki/stock/customer dashboard & charts, and Security/Restaurant/Food Brand mode switching backed by Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

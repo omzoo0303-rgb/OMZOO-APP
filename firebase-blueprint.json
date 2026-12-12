@@ -1,0 +1,596 @@
+{
+  "entities": {
+    "UserWorkspaceProfile": {
+      "title": "UserWorkspaceProfile",
+      "description": "OMZOO workspace profile, hashed owner passcode credentials, active business mode, and active role.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "malikName": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "passcodeHash": { "type": "string" },
+        "passcodeSalt": { "type": "string" },
+        "businessName": { "type": "string" },
+        "activeMode": { "type": "string", "enum": ["SECURITY", "HOSPITALITY", "SHOPS"] },
+        "activeShopBrand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "activeRole": { "type": "string", "enum": ["OWNER", "GUARD", "CLIENT", "WAITER", "KITCHEN", "DELIVERY", "BRANCH_OWNER", "SHOP_STAFF", "SUPER_OWNER", "GROCERY_OWNER", "GROCERY_STAFF"] },
+        "activeBranchId": { "type": "string" },
+        "activeGuardId": { "type": "string" },
+        "activeClientName": { "type": "string" },
+        "activeClientPhone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "malikName", "businessName", "activeMode", "activeRole", "createdAt", "updatedAt"]
+    },
+    "SecurityGuard": {
+      "title": "SecurityGuard",
+      "description": "Mode 1 Security guard bio, photo thumbnail, Aadhar, shift, site assignment, daily rate, and live GPS state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "aadhar": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING", "NIGHT"] },
+        "assignedSite": { "type": "string" },
+        "clientName": { "type": "string" },
+        "dailyRate": { "type": "number" },
+        "available": { "type": "boolean" },
+        "sharingLocation": { "type": "boolean" },
+        "lastLat": { "type": "number" },
+        "lastLng": { "type": "number" },
+        "lastLocationLabel": { "type": "string" },
+        "lastLocationEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "address", "aadhar", "shift", "assignedSite", "dailyRate", "available", "sharingLocation", "createdAt", "updatedAt"]
+    },
+    "GuardAttendance": {
+      "title": "GuardAttendance",
+      "description": "Mode 1 daily attendance record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "guardId": { "type": "string" },
+        "guardName": { "type": "string" },
+        "siteName": { "type": "string" },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING", "NIGHT"] },
+        "dateKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["PRESENT", "LATE", "ABSENT", "REPLACED"] },
+        "checkInTime": { "type": "string" },
+        "checkOutTime": { "type": "string" },
+        "replacedByGuardId": { "type": "string" },
+        "replacedByGuardName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "guardId", "guardName", "shift", "dateKey", "status", "createdAt", "updatedAt"]
+    },
+    "DutyChartEntry": {
+      "title": "DutyChartEntry",
+      "description": "Mode 1 weekly duty chart assignment.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "guardId": { "type": "string" },
+        "guardName": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "dayLabel": { "type": "string" },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING", "NIGHT"] },
+        "shiftTime": { "type": "string" },
+        "siteName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "guardId", "guardName", "dateKey", "dayLabel", "shift", "shiftTime", "siteName", "createdAt", "updatedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Mode 1 guard leave request.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "guardId": { "type": "string" },
+        "guardName": { "type": "string" },
+        "fromDate": { "type": "string" },
+        "toDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "guardId", "guardName", "fromDate", "toDate", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "ClientComplaint": {
+      "title": "ClientComplaint",
+      "description": "Mode 1 client complaint.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "clientPhone": { "type": "string" },
+        "guardId": { "type": "string" },
+        "guardName": { "type": "string" },
+        "siteName": { "type": "string" },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "clientName", "subject", "description", "status", "createdAt", "updatedAt"]
+    },
+    "SosAlert": {
+      "title": "SosAlert",
+      "description": "Mode 1 emergency SOS alert.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "guardId": { "type": "string" },
+        "guardName": { "type": "string" },
+        "siteName": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "guardId", "guardName", "message", "status", "createdAt", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Mode 2 digital menu item with price, photo, offer discount, and stock threshold.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "photoBase64": { "type": "string" },
+        "discountPercent": { "type": "number" },
+        "offerTitle": { "type": "string" },
+        "stockQty": { "type": "integer" },
+        "lowStockThreshold": { "type": "integer" },
+        "itemAvailable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "price", "costPrice", "discountPercent", "stockQty", "lowStockThreshold", "itemAvailable", "createdAt", "updatedAt"]
+    },
+    "HospitalityStaff": {
+      "title": "HospitalityStaff",
+      "description": "Mode 2 waiter, kitchen, or delivery staff record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "staffRole": { "type": "string", "enum": ["WAITER", "KITCHEN", "DELIVERY"] },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING", "NIGHT"] },
+        "salaryMonthly": { "type": "number" },
+        "onDuty": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "staffRole", "shift", "salaryMonthly", "onDuty", "createdAt", "updatedAt"]
+    },
+    "HospitalityBooking": {
+      "title": "HospitalityBooking",
+      "description": "Mode 2 table bookings and hotel room bookings with check-in/out.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "bookingType": { "type": "string", "enum": ["TABLE", "ROOM"] },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "unitLabel": { "type": "string" },
+        "guestCount": { "type": "integer" },
+        "bookingTime": { "type": "string" },
+        "roomTariff": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "CHECKED_IN", "CHECKED_OUT"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bookingType", "customerName", "customerPhone", "unitLabel", "guestCount", "bookingTime", "roomTariff", "status", "createdAt", "updatedAt"]
+    },
+    "HospitalityOrder": {
+      "title": "HospitalityOrder",
+      "description": "Mode 2 KOT, table/room bill, and home delivery order with live timer and coordinates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "orderType": { "type": "string", "enum": ["DINE_IN", "ROOM_SERVICE", "DELIVERY", "TAKEAWAY"] },
+        "tableOrRoom": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "deliveryLat": { "type": "number" },
+        "deliveryLng": { "type": "number" },
+        "itemsSummary": { "type": "string" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "estimatedCost": { "type": "number" },
+        "dateKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["NEW_KOT", "PREPARING", "READY", "OUT_FOR_DELIVERY", "DELIVERED", "PAID"] },
+        "urgentOrder": { "type": "boolean" },
+        "paid": { "type": "boolean" },
+        "orderedEpochMs": { "type": "integer" },
+        "readyEpochMs": { "type": "integer" },
+        "assignedStaffName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderNumber", "orderType", "tableOrRoom", "itemsSummary", "subtotal", "discountAmount", "totalAmount", "estimatedCost", "dateKey", "status", "urgentOrder", "paid", "orderedEpochMs", "createdAt", "updatedAt"]
+    },
+    "HospitalityCustomer": {
+      "title": "HospitalityCustomer",
+      "description": "Mode 2 customer loyalty points and spend history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "loyaltyPoints": { "type": "integer" },
+        "totalSpent": { "type": "number" },
+        "visitsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "loyaltyPoints", "totalSpent", "visitsCount", "createdAt", "updatedAt"]
+    },
+    "CustomerFeedback": {
+      "title": "CustomerFeedback",
+      "description": "Mode 2 customer ratings and feedback.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "orderOrUnit": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerName", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "KitchenEmergencyAlert": {
+      "title": "KitchenEmergencyAlert",
+      "description": "Mode 2 kitchen urgent/emergency alert triggered via red button.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "triggeredBy": { "type": "string" },
+        "message": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "triggeredBy", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ShopBranch": {
+      "title": "ShopBranch",
+      "description": "Mode 3 branch for Icecream and Colddrink brands with Super Owner block/unblock control.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "name": { "type": "string" },
+        "location": { "type": "string" },
+        "managerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "blocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "name", "blocked", "createdAt", "updatedAt"]
+    },
+    "ShopProduct": {
+      "title": "ShopProduct",
+      "description": "Mode 3 inventory item for Icecream, Colddrink (crates/bottles/returns), and Grocery (barcode/stock).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "name": { "type": "string" },
+        "barcode": { "type": "string" },
+        "unitLabel": { "type": "string" },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "stockQty": { "type": "integer" },
+        "lowStockThreshold": { "type": "integer" },
+        "bottlesPerCrate": { "type": "integer" },
+        "cratesCount": { "type": "integer" },
+        "looseBottlesCount": { "type": "integer" },
+        "emptyBottlesReturned": { "type": "integer" },
+        "expiryDateKey": { "type": "string" },
+        "damagedQty": { "type": "integer" },
+        "discountPercent": { "type": "number" },
+        "offerTitle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "name", "unitLabel", "price", "costPrice", "stockQty", "lowStockThreshold", "createdAt", "updatedAt"]
+    },
+    "ShopTransfer": {
+      "title": "ShopTransfer",
+      "description": "Mode 3 branch-to-branch transfers and Super Owner distribution orders.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "transferType": { "type": "string", "enum": ["BRANCH_TRANSFER", "DISTRIBUTION_ORDER"] },
+        "fromBranchId": { "type": "string" },
+        "fromBranchName": { "type": "string" },
+        "toBranchId": { "type": "string" },
+        "toBranchName": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "cratesQty": { "type": "integer" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["COMPLETED", "PENDING", "APPROVED", "REJECTED"] },
+        "dateKey": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "transferType", "fromBranchName", "toBranchName", "productName", "quantity", "amount", "status", "dateKey", "createdAt", "updatedAt"]
+    },
+    "ShopStaff": {
+      "title": "ShopStaff",
+      "description": "Mode 3 staff across Icecream, Colddrink, and Grocery with shift and salary notifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING", "NIGHT"] },
+        "salaryMonthly": { "type": "number" },
+        "salaryStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "CREDITED"] },
+        "salaryNotice": { "type": "string" },
+        "onDuty": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "name", "phone", "shift", "salaryMonthly", "salaryStatus", "onDuty", "createdAt", "updatedAt"]
+    },
+    "ShopAttendance": {
+      "title": "ShopAttendance",
+      "description": "Mode 3 shop staff daily check-in/check-out attendance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "branchId": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "shift": { "type": "string", "enum": ["MORNING", "EVENING", "NIGHT"] },
+        "dateKey": { "type": "string" },
+        "checkInTime": { "type": "string" },
+        "checkOutTime": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "staffId", "staffName", "shift", "dateKey", "status", "createdAt", "updatedAt"]
+    },
+    "ShopLeave": {
+      "title": "ShopLeave",
+      "description": "Mode 3 shop staff leave/chuti requests.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "branchId": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "fromDate": { "type": "string" },
+        "toDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "staffId", "staffName", "fromDate", "toDate", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "ShopSale": {
+      "title": "ShopSale",
+      "description": "Mode 3 sales & bills across Icecream, Colddrink, and Grocery.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "billNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "bakiAmount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["CASH_PAID", "UPI_PAID", "BAKI_CREDIT"] },
+        "cratesSold": { "type": "integer" },
+        "bottlesReturned": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "billNumber", "itemsSummary", "subtotal", "discountAmount", "totalAmount", "paidAmount", "bakiAmount", "paymentMode", "dateKey", "createdAt", "updatedAt"]
+    },
+    "ShopDistributor": {
+      "title": "ShopDistributor",
+      "description": "Mode 3 Colddrink distributor management.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "brand": { "type": "string", "enum": ["COLDDRINK", "ICECREAM", "GROCERY"] },
+        "name": { "type": "string" },
+        "companyName": { "type": "string" },
+        "phone": { "type": "string" },
+        "suppliedItems": { "type": "string" },
+        "pendingCrates": { "type": "integer" },
+        "balanceDue": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brand", "name", "companyName", "phone", "pendingCrates", "balanceDue", "active", "createdAt", "updatedAt"]
+    },
+    "GroceryBakiCustomer": {
+      "title": "GroceryBakiCustomer",
+      "description": "Mode 3 Grocery Baki Khata customer credit profile and Udhaar reminder tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "totalBakiDue": { "type": "number" },
+        "lastTransactionNote": { "type": "string" },
+        "lastReminderAtLabel": { "type": "string" },
+        "reminderCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "totalBakiDue", "reminderCount", "createdAt", "updatedAt"]
+    },
+    "GroceryBakiEntry": {
+      "title": "GroceryBakiEntry",
+      "description": "Mode 3 Grocery Baki Khata transaction ledger.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["BAKI_ADDED", "PAYMENT_RECEIVED"] },
+        "amount": { "type": "number" },
+        "note": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "customerName", "entryType", "amount", "dateKey", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceProfile" },
+      "description": "Workspace profile, active mode, brand & role."
+    },
+    "/users/{userId}/guards/{guardId}": {
+      "schema": { "$ref": "#/entities/SecurityGuard" },
+      "description": "Mode 1 guard records."
+    },
+    "/users/{userId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/GuardAttendance" },
+      "description": "Mode 1 attendance records."
+    },
+    "/users/{userId}/dutyCharts/{chartId}": {
+      "schema": { "$ref": "#/entities/DutyChartEntry" },
+      "description": "Mode 1 duty charts."
+    },
+    "/users/{userId}/leaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Mode 1 leaves."
+    },
+    "/users/{userId}/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/ClientComplaint" },
+      "description": "Mode 1 complaints."
+    },
+    "/users/{userId}/sosAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SosAlert" },
+      "description": "Mode 1 SOS alerts."
+    },
+    "/users/{userId}/menuItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Mode 2 digital menu items & stock."
+    },
+    "/users/{userId}/hospitalityStaff/{staffId}": {
+      "schema": { "$ref": "#/entities/HospitalityStaff" },
+      "description": "Mode 2 waiter, kitchen, delivery staff."
+    },
+    "/users/{userId}/hospitalityBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/HospitalityBooking" },
+      "description": "Mode 2 table & hotel room bookings."
+    },
+    "/users/{userId}/hospitalityOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/HospitalityOrder" },
+      "description": "Mode 2 live orders, KOT, and bills."
+    },
+    "/users/{userId}/hospitalityCustomers/{customerId}": {
+      "schema": { "$ref": "#/entities/HospitalityCustomer" },
+      "description": "Mode 2 customer loyalty records."
+    },
+    "/users/{userId}/hospitalityFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/CustomerFeedback" },
+      "description": "Mode 2 customer ratings & feedback."
+    },
+    "/users/{userId}/kitchenAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/KitchenEmergencyAlert" },
+      "description": "Mode 2 kitchen emergency red-button alerts."
+    },
+    "/users/{userId}/shopBranches/{branchId}": {
+      "schema": { "$ref": "#/entities/ShopBranch" },
+      "description": "Mode 3 branches."
+    },
+    "/users/{userId}/shopProducts/{productId}": {
+      "schema": { "$ref": "#/entities/ShopProduct" },
+      "description": "Mode 3 Icecream/Colddrink/Grocery inventory."
+    },
+    "/users/{userId}/shopTransfers/{transferId}": {
+      "schema": { "$ref": "#/entities/ShopTransfer" },
+      "description": "Mode 3 branch stock transfers & Super Owner distribution orders."
+    },
+    "/users/{userId}/shopStaff/{staffId}": {
+      "schema": { "$ref": "#/entities/ShopStaff" },
+      "description": "Mode 3 shop staff."
+    },
+    "/users/{userId}/shopAttendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/ShopAttendance" },
+      "description": "Mode 3 shop staff attendance."
+    },
+    "/users/{userId}/shopLeaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/ShopLeave" },
+      "description": "Mode 3 shop staff leave/chuti."
+    },
+    "/users/{userId}/shopSales/{saleId}": {
+      "schema": { "$ref": "#/entities/ShopSale" },
+      "description": "Mode 3 shop sales & billing records."
+    },
+    "/users/{userId}/shopDistributors/{distributorId}": {
+      "schema": { "$ref": "#/entities/ShopDistributor" },
+      "description": "Mode 3 Colddrink distributors."
+    },
+    "/users/{userId}/groceryBakiCustomers/{customerId}": {
+      "schema": { "$ref": "#/entities/GroceryBakiCustomer" },
+      "description": "Mode 3 Grocery Baki Khata customers."
+    },
+    "/users/{userId}/groceryBakiEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/GroceryBakiEntry" },
+      "description": "Mode 3 Grocery Baki Khata ledger."
+    }
+  }
+}
