@@ -14,6 +14,19 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function hasActiveOwnerWorkspace(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+             get(/databases/$(database)/documents/users/$(userId)).data.get('inviteLinkToken', '') != '';
+    }
+
+    function isWorkspaceStaff(userId) {
+      return request.auth == null && hasActiveOwnerWorkspace(userId);
+    }
+
+    function isOwnerOrWorkspaceStaff(userId) {
+      return isOwner(userId) || isWorkspaceStaff(userId);
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -68,7 +81,38 @@ service cloud.firestore {
              (!('activeClientPhone' in data) || (data.activeClientPhone is string && data.activeClientPhone.size() <= 24)) &&
              (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 20)) &&
              (!('passcodeHash' in data) || (data.passcodeHash is string && data.passcodeHash.size() <= 128)) &&
-             (!('passcodeSalt' in data) || (data.passcodeSalt is string && data.passcodeSalt.size() <= 64));
+             (!('passcodeSalt' in data) || (data.passcodeSalt is string && data.passcodeSalt.size() <= 64)) &&
+             (!('ownerCode' in data) || (data.ownerCode is string && data.ownerCode.size() <= 16)) &&
+             (!('inviteLinkToken' in data) || (data.inviteLinkToken is string && data.inviteLinkToken.size() <= 32));
+    }
+
+    function isValidInvite(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerCode is string && data.ownerCode.size() >= 4 && data.ownerCode.size() <= 16 &&
+             data.inviteLinkToken is string && data.inviteLinkToken.size() >= 4 && data.inviteLinkToken.size() <= 32 &&
+             data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80 &&
+             isValidMode(data.activeMode) &&
+             isValidShopBrand(data.activeShopBrand) &&
+             data.active is bool;
+    }
+
+    function isValidSubscriptionPlan(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.price is number && data.price >= 0 && data.price <= 10000000 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+             data.description is string && data.description.size() <= 300 &&
+             data.features is list &&
+             data.active is bool &&
+             (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 80));
+    }
+
+    function isValidOwnerSubscription(data) {
+      return data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 128 &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 10000000 &&
+             data.activatedAtEpochMs is int && data.activatedAtEpochMs >= 0 &&
+             data.expiresAtEpochMs is int && data.expiresAtEpochMs >= 0 &&
+             data.active is bool;
     }
 
     function isValidGuard(data) {
@@ -383,6 +427,58 @@ service cloud.firestore {
              (!('recordedBy' in data) || (data.recordedBy is string && data.recordedBy.size() <= 80));
     }
 
+    // Single-document invite token & 6-digit owner code lookup (list disabled to prevent enumeration)
+    match /invites/{inviteKey} {
+      allow get: if isValidId(inviteKey);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteKey) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'ownerCode', 'inviteLinkToken', 'businessName',
+                         'activeMode', 'activeShopBrand', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerCode', 'inviteLinkToken', 'businessName',
+                         'activeMode', 'activeShopBrand', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidInvite(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteKey) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerCode', 'inviteLinkToken', 'businessName',
+                         'activeMode', 'activeShopBrand', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidInvite(incoming());
+
+      allow delete: if isSignedIn() &&
+                       isValidId(inviteKey) &&
+                       existing().ownerUid == request.auth.uid;
+    }
+
+    // Subscription plans (Owner/Admin authenticated access only; Staff never accesses subscriptionPlans)
+    match /subscriptionPlans/{planId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+                               isValidId(planId) &&
+                               incoming().keys().hasAll([
+                                 'name', 'price', 'durationDays', 'description', 'features', 'active'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'name', 'price', 'durationDays', 'description', 'features', 'active', 'upiId'
+                               ]) &&
+                               isValidSubscriptionPlan(incoming());
+      allow delete: if isSignedIn() && isValidId(planId);
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -394,7 +490,8 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'malikName', 'mobileNumber', 'passcodeHash', 'passcodeSalt',
                          'businessName', 'activeMode', 'activeShopBrand', 'activeRole', 'activeBranchId',
-                         'activeGuardId', 'activeClientName', 'activeClientPhone', 'createdAt', 'updatedAt'
+                         'activeGuardId', 'activeClientName', 'activeClientPhone',
+                         'ownerCode', 'inviteLinkToken', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt) &&
@@ -410,15 +507,32 @@ service cloud.firestore {
                          'activeMode', 'activeShopBrand', 'activeRole', 'activeBranchId',
                          'activeGuardId', 'activeClientName', 'activeClientPhone',
                          'malikName', 'businessName', 'mobileNumber',
-                         'passcodeHash', 'passcodeSalt', 'updatedAt'
+                         'passcodeHash', 'passcodeSalt', 'ownerCode', 'inviteLinkToken', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
+      // OWNER SUBSCRIPTION STATUS (Strictly Owner Only)
+      match /subscription/{docId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+                                 isValidId(docId) &&
+                                 incoming().keys().hasAll([
+                                   'planId', 'planName', 'amountPaid',
+                                   'activatedAtEpochMs', 'expiresAtEpochMs', 'active'
+                                 ]) &&
+                                 incoming().keys().hasOnly([
+                                   'planId', 'planName', 'amountPaid',
+                                   'activatedAtEpochMs', 'expiresAtEpochMs', 'active'
+                                 ]) &&
+                                 isValidOwnerSubscription(incoming());
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
       // MODE 1 SECURITY SUBCOLLECTIONS
       match /guards/{guardId} {
-        allow get: if isOwner(userId) && isValidId(guardId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(guardId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(guardId) &&
@@ -438,27 +552,32 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidGuard(incoming());
 
-        allow update: if isOwner(userId) &&
-                         isValidId(guardId) &&
+        allow update: if isValidId(guardId) &&
                          isValidGuard(incoming()) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'name', 'phone', 'address', 'aadhar', 'photoBase64',
-                           'shift', 'assignedSite', 'clientName', 'dailyRate', 'available',
-                           'sharingLocation', 'lastLat', 'lastLng', 'lastLocationLabel',
-                           'lastLocationEpochMs', 'updatedAt'
-                         ]);
+                         (
+                           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'phone', 'address', 'aadhar', 'photoBase64',
+                             'shift', 'assignedSite', 'clientName', 'dailyRate', 'available',
+                             'sharingLocation', 'lastLat', 'lastLng', 'lastLocationLabel',
+                             'lastLocationEpochMs', 'updatedAt'
+                           ])) ||
+                           (isWorkspaceStaff(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'sharingLocation', 'lastLat', 'lastLng', 'lastLocationLabel',
+                             'lastLocationEpochMs', 'updatedAt'
+                           ]))
+                         );
 
         allow delete: if isOwner(userId) && isValidId(guardId);
       }
 
       match /attendance/{attendanceId} {
-        allow get: if isOwner(userId) && isValidId(attendanceId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(attendanceId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(attendanceId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -474,7 +593,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidAttendance(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(attendanceId) &&
                          isValidAttendance(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -489,8 +608,8 @@ service cloud.firestore {
       }
 
       match /dutyCharts/{chartId} {
-        allow get: if isOwner(userId) && isValidId(chartId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(chartId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(chartId) &&
@@ -521,10 +640,10 @@ service cloud.firestore {
       }
 
       match /leaves/{leaveId} {
-        allow get: if isOwner(userId) && isValidId(leaveId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(leaveId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(leaveId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -585,10 +704,10 @@ service cloud.firestore {
       }
 
       match /sosAlerts/{alertId} {
-        allow get: if isOwner(userId) && isValidId(alertId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(alertId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(alertId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -618,8 +737,8 @@ service cloud.firestore {
 
       // MODE 2 RESTAURANT / HOTEL / CAFE SUBCOLLECTIONS
       match /menuItems/{itemId} {
-        allow get: if isOwner(userId) && isValidId(itemId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(itemId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(itemId) &&
@@ -638,17 +757,21 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidMenuItem(incoming());
 
-        allow update: if isOwner(userId) &&
-                         isValidId(itemId) &&
+        allow update: if isValidId(itemId) &&
                          isValidMenuItem(incoming()) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'name', 'category', 'price', 'costPrice', 'photoBase64',
-                           'discountPercent', 'offerTitle', 'stockQty', 'lowStockThreshold',
-                           'itemAvailable', 'updatedAt'
-                         ]);
+                         (
+                           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'category', 'price', 'costPrice', 'photoBase64',
+                             'discountPercent', 'offerTitle', 'stockQty', 'lowStockThreshold',
+                             'itemAvailable', 'updatedAt'
+                           ])) ||
+                           (isWorkspaceStaff(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'stockQty', 'updatedAt'
+                           ]))
+                         );
 
         allow delete: if isOwner(userId) && isValidId(itemId);
       }
@@ -686,10 +809,10 @@ service cloud.firestore {
       }
 
       match /hospitalityBookings/{bookingId} {
-        allow get: if isOwner(userId) && isValidId(bookingId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(bookingId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(bookingId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -704,7 +827,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidBooking(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(bookingId) &&
                          isValidBooking(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -718,10 +841,10 @@ service cloud.firestore {
       }
 
       match /hospitalityOrders/{orderId} {
-        allow get: if isOwner(userId) && isValidId(orderId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(orderId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(orderId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -740,7 +863,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidOrder(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(orderId) &&
                          isValidOrder(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -755,10 +878,10 @@ service cloud.firestore {
       }
 
       match /hospitalityCustomers/{customerId} {
-        allow get: if isOwner(userId) && isValidId(customerId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(customerId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(customerId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -773,7 +896,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidHospitalityCustomer(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(customerId) &&
                          isValidHospitalityCustomer(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -817,10 +940,10 @@ service cloud.firestore {
       }
 
       match /kitchenAlerts/{alertId} {
-        allow get: if isOwner(userId) && isValidId(alertId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(alertId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(alertId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -833,7 +956,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidKitchenAlert(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(alertId) &&
                          isValidKitchenAlert(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -848,8 +971,8 @@ service cloud.firestore {
 
       // MODE 3 SHOP'S SUBCOLLECTIONS
       match /shopBranches/{branchId} {
-        allow get: if isOwner(userId) && isValidId(branchId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(branchId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(branchId) &&
@@ -876,8 +999,8 @@ service cloud.firestore {
       }
 
       match /shopProducts/{productId} {
-        allow get: if isOwner(userId) && isValidId(productId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(productId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(productId) &&
@@ -896,17 +1019,21 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidShopProduct(incoming());
 
-        allow update: if isOwner(userId) &&
-                         isValidId(productId) &&
+        allow update: if isValidId(productId) &&
                          isValidShopProduct(incoming()) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'branchId', 'branchName', 'name', 'barcode', 'unitLabel', 'price', 'costPrice',
-                           'stockQty', 'lowStockThreshold', 'bottlesPerCrate', 'cratesCount', 'looseBottlesCount',
-                           'emptyBottlesReturned', 'expiryDateKey', 'damagedQty', 'discountPercent', 'offerTitle', 'updatedAt'
-                         ]);
+                         (
+                           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'branchId', 'branchName', 'name', 'barcode', 'unitLabel', 'price', 'costPrice',
+                             'stockQty', 'lowStockThreshold', 'bottlesPerCrate', 'cratesCount', 'looseBottlesCount',
+                             'emptyBottlesReturned', 'expiryDateKey', 'damagedQty', 'discountPercent', 'offerTitle', 'updatedAt'
+                           ])) ||
+                           (isWorkspaceStaff(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'stockQty', 'cratesCount', 'looseBottlesCount', 'emptyBottlesReturned', 'updatedAt'
+                           ]))
+                         );
 
         allow delete: if isOwner(userId) && isValidId(productId);
       }
@@ -945,8 +1072,8 @@ service cloud.firestore {
       }
 
       match /shopStaff/{staffId} {
-        allow get: if isOwner(userId) && isValidId(staffId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(staffId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(staffId) &&
@@ -963,25 +1090,29 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidShopStaff(incoming());
 
-        allow update: if isOwner(userId) &&
-                         isValidId(staffId) &&
+        allow update: if isValidId(staffId) &&
                          isValidShopStaff(incoming()) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'branchId', 'branchName', 'name', 'phone', 'shift', 'salaryMonthly',
-                           'salaryStatus', 'salaryNotice', 'onDuty', 'updatedAt'
-                         ]);
+                         (
+                           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'branchId', 'branchName', 'name', 'phone', 'shift', 'salaryMonthly',
+                             'salaryStatus', 'salaryNotice', 'onDuty', 'updatedAt'
+                           ])) ||
+                           (isWorkspaceStaff(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                             'shift', 'onDuty', 'updatedAt'
+                           ]))
+                         );
 
         allow delete: if isOwner(userId) && isValidId(staffId);
       }
 
       match /shopAttendance/{attendanceId} {
-        allow get: if isOwner(userId) && isValidId(attendanceId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(attendanceId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(attendanceId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -996,7 +1127,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidShopAttendance(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(attendanceId) &&
                          isValidShopAttendance(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -1010,10 +1141,10 @@ service cloud.firestore {
       }
 
       match /shopLeaves/{leaveId} {
-        allow get: if isOwner(userId) && isValidId(leaveId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(leaveId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(leaveId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -1042,10 +1173,10 @@ service cloud.firestore {
       }
 
       match /shopSales/{saleId} {
-        allow get: if isOwner(userId) && isValidId(saleId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(saleId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(saleId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -1110,10 +1241,10 @@ service cloud.firestore {
       }
 
       match /groceryBakiCustomers/{customerId} {
-        allow get: if isOwner(userId) && isValidId(customerId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(customerId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(customerId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([
@@ -1128,7 +1259,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidBakiCustomer(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(customerId) &&
                          isValidBakiCustomer(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -1143,10 +1274,10 @@ service cloud.firestore {
       }
 
       match /groceryBakiEntries/{entryId} {
-        allow get: if isOwner(userId) && isValidId(entryId);
-        allow list: if isOwner(userId);
+        allow get: if isOwnerOrWorkspaceStaff(userId) && isValidId(entryId);
+        allow list: if isOwnerOrWorkspaceStaff(userId);
 
-        allow create: if isOwner(userId) &&
+        allow create: if isOwnerOrWorkspaceStaff(userId) &&
                          isValidId(entryId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll([

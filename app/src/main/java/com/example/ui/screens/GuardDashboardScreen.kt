@@ -186,15 +186,21 @@ fun GuardDashboardScreen(
                         color = OmzooTextBlack
                     )
                     Text(
-                        text = "Ask the OMZOO Owner to add your Guard Bio in the Owner Dashboard, or switch to Owner Portal to register guards.",
+                        text = if (state.isStaffSession) {
+                            "Ask your OMZOO Owner to add your Guard Bio in the Owner Dashboard."
+                        } else {
+                            "Ask the OMZOO Owner to add your Guard Bio in the Owner Dashboard, or switch to Owner Portal to register guards."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = OmzooTextDarkGrey
                     )
-                    GoldenGradientButton(
-                        text = "Open Owner Portal",
-                        onClick = { onSwitchRole(UserRole.OWNER) },
-                        modifier = Modifier.testTag("guard_empty_switch_owner_btn")
-                    )
+                    if (!state.isStaffSession) {
+                        GoldenGradientButton(
+                            text = "Open Owner Portal",
+                            onClick = { onSwitchRole(UserRole.OWNER) },
+                            modifier = Modifier.testTag("guard_empty_switch_owner_btn")
+                        )
+                    }
                 }
             }
         }

@@ -55,6 +55,7 @@ import com.example.data.model.BusinessMode
 import com.example.data.model.ShopBrand
 import com.example.data.model.UserRole
 import com.example.data.repository.CrmRepository
+import com.example.ui.components.OmzooBrandHeader
 import com.example.ui.theme.OmzooChampagneHeaderGradient
 import com.example.ui.theme.OmzooChampagneSoft
 import com.example.ui.theme.OmzooGoldBorder
@@ -70,6 +71,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun JoinWithLinkScreen(
+    initialError: String? = null,
     onBack: () -> Unit,
     onStaffJoined: (BusinessMode, ShopBrand, UserRole) -> Unit
 ) {
@@ -85,7 +87,9 @@ fun JoinWithLinkScreen(
     var selectedStaffMode by remember { mutableStateOf(BusinessMode.HOSPITALITY) }
     var selectedStaffBrand by remember { mutableStateOf(ShopBrand.ICECREAM) }
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember(initialError) { mutableStateOf(initialError) }
+
+    androidx.activity.compose.BackHandler(onBack = onBack)
 
     Box(
         modifier = Modifier
@@ -156,7 +160,7 @@ fun JoinWithLinkScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Paste owner invite link or enter 6-digit owner code",
+                                text = "Ask your Owner for Invite Link or 6-Digit Owner Code",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OmzooTextDarkGrey
                             )
@@ -171,18 +175,36 @@ fun JoinWithLinkScreen(
                             leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, tint = OmzooGoldDeep) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = OmzooTextBlack,
+                                unfocusedTextColor = OmzooTextBlack,
+                                focusedBorderColor = OmzooGoldDeep,
+                                unfocusedBorderColor = OmzooGoldBorderSubtle,
+                                focusedLabelColor = OmzooGoldDeep,
+                                unfocusedLabelColor = OmzooTextDarkGrey,
+                                cursorColor = OmzooGoldDeep
+                            ),
                             modifier = Modifier.fillMaxWidth().testTag("paste_owner_link_input")
                         )
 
                         // Input Box 2: OR ENTER OWNER CODE
                         OutlinedTextField(
                             value = ownerCodeInput,
-                            onValueChange = { ownerCodeInput = it.take(6); errorMessage = null },
+                            onValueChange = { ownerCodeInput = it.filter { ch -> ch.isDigit() }.take(6); errorMessage = null },
                             label = { Text("2. Or Enter Owner Code (6-Digit)") },
                             placeholder = { Text("458921") },
                             leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null, tint = OmzooGoldDeep) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = OmzooTextBlack,
+                                unfocusedTextColor = OmzooTextBlack,
+                                focusedBorderColor = OmzooGoldDeep,
+                                unfocusedBorderColor = OmzooGoldBorderSubtle,
+                                focusedLabelColor = OmzooGoldDeep,
+                                unfocusedLabelColor = OmzooTextDarkGrey,
+                                cursorColor = OmzooGoldDeep
+                            ),
                             modifier = Modifier.fillMaxWidth().testTag("enter_owner_code_input")
                         )
 
@@ -196,7 +218,12 @@ fun JoinWithLinkScreen(
                                 Triple(BusinessMode.SHOPS, ShopBrand.ICECREAM, UserRole.SHOP_STAFF),
                                 Triple(BusinessMode.SHOPS, ShopBrand.GROCERY, UserRole.GROCERY_STAFF)
                             ).forEach { (m, b, r) ->
-                                val selected = selectedStaffRole == r
+                                val selected = selectedStaffRole == r && selectedStaffMode == m
+                                val labelText = when {
+                                    m == BusinessMode.SHOPS && r == UserRole.SHOP_STAFF -> "Shop's (Icecream / Colddrink) • ${r.label}"
+                                    m == BusinessMode.SHOPS && r == UserRole.GROCERY_STAFF -> "Shop's (Grocery) • ${r.label}"
+                                    else -> "${m.label} • ${r.label}"
+                                }
                                 Surface(
                                     color = if (selected) OmzooChampagneSoft else OmzooPureWhite,
                                     shape = RoundedCornerShape(10.dp),
@@ -209,9 +236,10 @@ fun JoinWithLinkScreen(
                                             selectedStaffBrand = b
                                             selectedStaffRole = r
                                         }
+                                        .testTag("join_role_${r.name.lowercase()}")
                                 ) {
                                     Text(
-                                        text = "${m.label} • ${r.label}",
+                                        text = labelText,
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = OmzooTextBlack,
@@ -252,17 +280,26 @@ fun JoinWithLinkScreen(
                                     repo.findOwnerByCodeOrToken(query)
                                         .onSuccess { ownerProfile ->
                                             isLoading = false
-                                            if (ownerProfile != null) {
+                                            if (ownerProfile != null && ownerProfile.userId.isNotBlank()) {
+                                                val resolvedBrand = if (selectedStaffMode == BusinessMode.SHOPS &&
+                                                    selectedStaffRole == UserRole.SHOP_STAFF &&
+                                                    ownerProfile.resolvedShopBrand() == ShopBrand.COLDDRINK
+                                                ) {
+                                                    ShopBrand.COLDDRINK
+                                                } else {
+                                                    selectedStaffBrand
+                                                }
                                                 val prefs = context.getSharedPreferences("omzoo_staff_prefs", Context.MODE_PRIVATE)
                                                 prefs.edit()
                                                     .putString("staff_token", ownerProfile.inviteLinkToken)
                                                     .putString("staff_owner_uid", ownerProfile.userId)
+                                                    .putString("staff_business_name", ownerProfile.businessName)
                                                     .putString("staff_mode", selectedStaffMode.name)
-                                                    .putString("staff_brand", selectedStaffBrand.name)
+                                                    .putString("staff_brand", resolvedBrand.name)
                                                     .putString("staff_role", selectedStaffRole.name)
                                                     .apply()
 
-                                                onStaffJoined(selectedStaffMode, selectedStaffBrand, selectedStaffRole)
+                                                onStaffJoined(selectedStaffMode, resolvedBrand, selectedStaffRole)
                                             } else {
                                                 errorMessage = "Invalid Link / Code, Ask Owner For New Link"
                                             }

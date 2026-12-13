@@ -124,6 +124,7 @@ sealed interface CrmUiState {
         val activeMode: BusinessMode,
         val activeShopBrand: ShopBrand,
         val activeRole: UserRole,
+        val isStaffSession: Boolean = false,
         val todayKey: String,
         // Mode 1 Security state
         val guards: List<SecurityGuard>,
@@ -193,7 +194,10 @@ class CrmViewModel(
     private val pendingMobile: String = "",
     private val pendingPassword: String = "",
     private val pendingClientName: String = "",
-    private val verifyPendingCredentials: Boolean = false
+    private val verifyPendingCredentials: Boolean = false,
+    private val isStaffSession: Boolean = false,
+    private val staffInviteToken: String = "",
+    private val staffBusinessName: String = ""
 ) : ViewModel() {
 
     private val _initialRoleSynced = MutableStateFlow(false)
@@ -210,47 +214,74 @@ class CrmViewModel(
     private val _lockError = MutableStateFlow<String?>(null)
     val lockError: StateFlow<String?> = _lockError.asStateFlow()
 
+    private val _staffRevoked = MutableStateFlow(false)
+    val staffRevoked: StateFlow<Boolean> = _staffRevoked.asStateFlow()
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var checkedPendingCredentials = false
 
     init {
-        viewModelScope.launch {
-            val result = repository.ensureProfileExists(
-                defaultName = defaultDisplayName,
-                mobileNumber = pendingMobile,
-                rawPassword = pendingPassword,
-                initialMode = initialMode,
-                initialBrand = initialBrand,
-                initialRole = initialRole,
-                clientName = pendingClientName
-            )
+        if (isStaffSession) {
             _initialRoleSynced.value = true
-            result.onSuccess { profile ->
-                if (initialRole == UserRole.OWNER &&
-                    !checkedPendingCredentials &&
-                    verifyPendingCredentials &&
-                    profile.hasConfiguredPasscode()
-                ) {
-                    checkedPendingCredentials = true
-                    val mobileMatches = profile.mobileNumber.isBlank() ||
-                        profile.mobileNumber.equals(pendingMobile.trim(), ignoreCase = true)
-                    val passwordMatches = PasscodeHasher.verifyPassword(
-                        pendingPassword,
-                        profile.passcodeSalt,
-                        profile.passcodeHash
-                    )
-                    if (!mobileMatches || !passwordMatches) {
-                        _isMalikLocked.value = true
-                        _lockError.value = "Mobile number or Owner password did not match your saved credentials."
+            viewModelScope.launch {
+                var sawValidOnce = false
+                repository.observeInviteValid(staffInviteToken, currentUserId).collect { valid ->
+                    if (valid) {
+                        sawValidOnce = true
+                    } else if (sawValidOnce) {
+                        _staffRevoked.value = true
+                    } else {
+                        val check = repository.verifyStaffInviteToken(staffInviteToken, currentUserId).getOrNull()
+                        if (check == false) {
+                            _staffRevoked.value = true
+                        } else if (check == true) {
+                            sawValidOnce = true
+                        }
                     }
                 }
-            }.onFailure { err ->
-                _messages.tryEmit(err.localizedMessage ?: "Failed to initialize workspace profile")
+            }
+        } else {
+            viewModelScope.launch {
+                val result = repository.ensureProfileExists(
+                    defaultName = defaultDisplayName,
+                    mobileNumber = pendingMobile,
+                    rawPassword = pendingPassword,
+                    initialMode = initialMode,
+                    initialBrand = initialBrand,
+                    initialRole = initialRole,
+                    clientName = pendingClientName
+                )
+                _initialRoleSynced.value = true
+                result.onSuccess { profile ->
+                    if (initialRole == UserRole.OWNER &&
+                        !checkedPendingCredentials &&
+                        verifyPendingCredentials &&
+                        profile.hasConfiguredPasscode()
+                    ) {
+                        checkedPendingCredentials = true
+                        val mobileMatches = profile.mobileNumber.isBlank() ||
+                            profile.mobileNumber.equals(pendingMobile.trim(), ignoreCase = true)
+                        val passwordMatches = PasscodeHasher.verifyPassword(
+                            pendingPassword,
+                            profile.passcodeSalt,
+                            profile.passcodeHash
+                        )
+                        if (!mobileMatches || !passwordMatches) {
+                            _isMalikLocked.value = true
+                            _lockError.value = "Mobile number or Owner password did not match your saved credentials."
+                        }
+                    }
+                }.onFailure { err ->
+                    _messages.tryEmit(err.localizedMessage ?: "Failed to initialize workspace profile")
+                }
             }
         }
     }
+
+    private fun <T> emptyListStream(): Flow<StreamResult<List<T>>> =
+        kotlinx.coroutines.flow.flowOf(StreamResult.Data(emptyList()))
 
     private fun <T> Flow<T>.toStreamResult(label: String): Flow<StreamResult<T>> =
         this.map<T, StreamResult<T>> { StreamResult.Data(it) }
@@ -264,35 +295,119 @@ class CrmViewModel(
                 emit(StreamResult.Error(rootError.message ?: "Failed to load $label"))
             }
 
-    // Mode 1 Security Streams
-    private val profileStream = repository.observeProfile(currentUserId).toStreamResult("profile")
-    private val guardsStream = repository.observeGuards(currentUserId).toStreamResult("guards")
-    private val attendanceStream = repository.observeAttendance(currentUserId).toStreamResult("attendance")
-    private val dutyChartsStream = repository.observeDutyCharts(currentUserId).toStreamResult("dutyCharts")
-    private val leavesStream = repository.observeLeaves(currentUserId).toStreamResult("leaves")
-    private val complaintsStream = repository.observeComplaints(currentUserId).toStreamResult("complaints")
-    private val sosStream = repository.observeSosAlerts(currentUserId).toStreamResult("sosAlerts")
+    // Mode 1 Security Streams (role-scoped for Staff sessions)
+    private val profileStream: Flow<StreamResult<UserWorkspaceProfile?>> = if (isStaffSession) {
+        kotlinx.coroutines.flow.flowOf(
+            StreamResult.Data(
+                UserWorkspaceProfile(
+                    id = currentUserId,
+                    userId = currentUserId,
+                    malikName = "Owner",
+                    businessName = staffBusinessName.ifBlank { "OMZOO Team" },
+                    activeMode = initialMode.name,
+                    activeShopBrand = initialBrand.name,
+                    activeRole = initialRole.name,
+                    inviteLinkToken = staffInviteToken
+                )
+            )
+        )
+    } else {
+        repository.observeProfile(currentUserId).toStreamResult("profile")
+    }
 
-    // Mode 2 Hospitality Streams
-    private val menuStream = hospitalityRepository.observeMenuItems(currentUserId).toStreamResult("menuItems")
-    private val hospitalityStaffStream = hospitalityRepository.observeStaff(currentUserId).toStreamResult("hospitalityStaff")
-    private val bookingsStream = hospitalityRepository.observeBookings(currentUserId).toStreamResult("hospitalityBookings")
-    private val ordersStream = hospitalityRepository.observeOrders(currentUserId).toStreamResult("hospitalityOrders")
-    private val customersStream = hospitalityRepository.observeCustomers(currentUserId).toStreamResult("hospitalityCustomers")
-    private val feedbackStream = hospitalityRepository.observeFeedback(currentUserId).toStreamResult("hospitalityFeedback")
-    private val kitchenAlertsStream = hospitalityRepository.observeKitchenAlerts(currentUserId).toStreamResult("kitchenAlerts")
+    private val guardsStream = if (!isStaffSession || (initialMode == BusinessMode.SECURITY && initialRole == UserRole.GUARD)) {
+        repository.observeGuards(currentUserId).toStreamResult("guards")
+    } else emptyListStream()
 
-    // Mode 3 Shop's Streams
-    private val shopBranchesStream = shopRepository.observeBranches(currentUserId).toStreamResult("shopBranches")
-    private val shopProductsStream = shopRepository.observeProducts(currentUserId).toStreamResult("shopProducts")
-    private val shopTransfersStream = shopRepository.observeTransfers(currentUserId).toStreamResult("shopTransfers")
-    private val shopStaffStream = shopRepository.observeStaff(currentUserId).toStreamResult("shopStaff")
-    private val shopAttendanceStream = shopRepository.observeAttendance(currentUserId).toStreamResult("shopAttendance")
-    private val shopLeavesStream = shopRepository.observeLeaves(currentUserId).toStreamResult("shopLeaves")
-    private val shopSalesStream = shopRepository.observeSales(currentUserId).toStreamResult("shopSales")
-    private val shopDistributorsStream = shopRepository.observeDistributors(currentUserId).toStreamResult("shopDistributors")
-    private val bakiCustomersStream = shopRepository.observeBakiCustomers(currentUserId).toStreamResult("groceryBakiCustomers")
-    private val bakiEntriesStream = shopRepository.observeBakiEntries(currentUserId).toStreamResult("groceryBakiEntries")
+    private val attendanceStream = if (!isStaffSession || (initialMode == BusinessMode.SECURITY && initialRole == UserRole.GUARD)) {
+        repository.observeAttendance(currentUserId).toStreamResult("attendance")
+    } else emptyListStream()
+
+    private val dutyChartsStream = if (!isStaffSession || (initialMode == BusinessMode.SECURITY && initialRole == UserRole.GUARD)) {
+        repository.observeDutyCharts(currentUserId).toStreamResult("dutyCharts")
+    } else emptyListStream()
+
+    private val leavesStream = if (!isStaffSession || (initialMode == BusinessMode.SECURITY && initialRole == UserRole.GUARD)) {
+        repository.observeLeaves(currentUserId).toStreamResult("leaves")
+    } else emptyListStream()
+
+    private val complaintsStream = if (!isStaffSession) {
+        repository.observeComplaints(currentUserId).toStreamResult("complaints")
+    } else emptyListStream()
+
+    private val sosStream = if (!isStaffSession || (initialMode == BusinessMode.SECURITY && initialRole == UserRole.GUARD)) {
+        repository.observeSosAlerts(currentUserId).toStreamResult("sosAlerts")
+    } else emptyListStream()
+
+    // Mode 2 Hospitality Streams (role-scoped for Staff sessions)
+    private val menuStream = if (!isStaffSession || (initialMode == BusinessMode.HOSPITALITY && (initialRole == UserRole.WAITER || initialRole == UserRole.KITCHEN))) {
+        hospitalityRepository.observeMenuItems(currentUserId).toStreamResult("menuItems")
+    } else emptyListStream()
+
+    private val hospitalityStaffStream = if (!isStaffSession) {
+        hospitalityRepository.observeStaff(currentUserId).toStreamResult("hospitalityStaff")
+    } else emptyListStream()
+
+    private val bookingsStream = if (!isStaffSession || (initialMode == BusinessMode.HOSPITALITY && initialRole == UserRole.WAITER)) {
+        hospitalityRepository.observeBookings(currentUserId).toStreamResult("hospitalityBookings")
+    } else emptyListStream()
+
+    private val ordersStream = if (!isStaffSession || (initialMode == BusinessMode.HOSPITALITY && initialRole in setOf(UserRole.WAITER, UserRole.KITCHEN, UserRole.DELIVERY))) {
+        hospitalityRepository.observeOrders(currentUserId).toStreamResult("hospitalityOrders")
+    } else emptyListStream()
+
+    private val customersStream = if (!isStaffSession) {
+        hospitalityRepository.observeCustomers(currentUserId).toStreamResult("hospitalityCustomers")
+    } else emptyListStream()
+
+    private val feedbackStream = if (!isStaffSession) {
+        hospitalityRepository.observeFeedback(currentUserId).toStreamResult("hospitalityFeedback")
+    } else emptyListStream()
+
+    private val kitchenAlertsStream = if (!isStaffSession || (initialMode == BusinessMode.HOSPITALITY && (initialRole == UserRole.WAITER || initialRole == UserRole.KITCHEN))) {
+        hospitalityRepository.observeKitchenAlerts(currentUserId).toStreamResult("kitchenAlerts")
+    } else emptyListStream()
+
+    // Mode 3 Shop's Streams (role-scoped for Staff sessions)
+    private val shopBranchesStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && initialRole == UserRole.SHOP_STAFF)) {
+        shopRepository.observeBranches(currentUserId).toStreamResult("shopBranches")
+    } else emptyListStream()
+
+    private val shopProductsStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && (initialRole == UserRole.SHOP_STAFF || initialRole == UserRole.GROCERY_STAFF))) {
+        shopRepository.observeProducts(currentUserId).toStreamResult("shopProducts")
+    } else emptyListStream()
+
+    private val shopTransfersStream = if (!isStaffSession) {
+        shopRepository.observeTransfers(currentUserId).toStreamResult("shopTransfers")
+    } else emptyListStream()
+
+    private val shopStaffStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && initialRole == UserRole.SHOP_STAFF)) {
+        shopRepository.observeStaff(currentUserId).toStreamResult("shopStaff")
+    } else emptyListStream()
+
+    private val shopAttendanceStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && initialRole == UserRole.SHOP_STAFF)) {
+        shopRepository.observeAttendance(currentUserId).toStreamResult("shopAttendance")
+    } else emptyListStream()
+
+    private val shopLeavesStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && initialRole == UserRole.SHOP_STAFF)) {
+        shopRepository.observeLeaves(currentUserId).toStreamResult("shopLeaves")
+    } else emptyListStream()
+
+    private val shopSalesStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && (initialRole == UserRole.SHOP_STAFF || initialRole == UserRole.GROCERY_STAFF))) {
+        shopRepository.observeSales(currentUserId).toStreamResult("shopSales")
+    } else emptyListStream()
+
+    private val shopDistributorsStream = if (!isStaffSession) {
+        shopRepository.observeDistributors(currentUserId).toStreamResult("shopDistributors")
+    } else emptyListStream()
+
+    private val bakiCustomersStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && initialRole == UserRole.GROCERY_STAFF)) {
+        shopRepository.observeBakiCustomers(currentUserId).toStreamResult("groceryBakiCustomers")
+    } else emptyListStream()
+
+    private val bakiEntriesStream = if (!isStaffSession || (initialMode == BusinessMode.SHOPS && initialRole == UserRole.GROCERY_STAFF)) {
+        shopRepository.observeBakiEntries(currentUserId).toStreamResult("groceryBakiEntries")
+    } else emptyListStream()
 
     private val securityGroup1 = combine(profileStream, guardsStream, attendanceStream, dutyChartsStream) { p, g, a, d ->
         listOf(p, g, a, d)
@@ -426,11 +541,11 @@ class CrmViewModel(
                 activeShopBrand = initialBrand.name,
                 activeRole = initialRole.name
             )
-        val activeMode = if (initialSynced) profile.resolvedMode() else initialMode
-        val activeShopBrand = if (initialSynced) profile.resolvedShopBrand() else initialBrand
-        val activeRole = if (initialSynced) profile.resolvedRole() else initialRole
+        val activeMode = if (isStaffSession) initialMode else if (initialSynced) profile.resolvedMode() else initialMode
+        val activeShopBrand = if (isStaffSession) initialBrand else if (initialSynced) profile.resolvedShopBrand() else initialBrand
+        val activeRole = if (isStaffSession) initialRole else if (initialSynced) profile.resolvedRole() else initialRole
 
-        val guards = (guardsRes as StreamResult.Data).value
+        val rawGuards = (guardsRes as StreamResult.Data).value
         val attendance = (attendanceRes as StreamResult.Data).value
         val charts = (chartsRes as StreamResult.Data).value
         val leaves = (leavesRes as StreamResult.Data).value
@@ -440,7 +555,12 @@ class CrmViewModel(
         val menuItems = (menuRes as StreamResult.Data).value
         val hospitalityStaff = (hStaffRes as StreamResult.Data).value
         val bookings = (bookingsRes as StreamResult.Data).value
-        val orders = (ordersRes as StreamResult.Data).value
+        val rawOrders = (ordersRes as StreamResult.Data).value
+        val orders = if (isStaffSession && activeRole == UserRole.DELIVERY) {
+            rawOrders.filter { it.resolvedOrderType() == HospitalityOrderType.DELIVERY }
+        } else {
+            rawOrders
+        }
         val customers = (customersRes as StreamResult.Data).value
         val feedback = (feedbackRes as StreamResult.Data).value
         val kitchenAlerts = (kitchenAlertsRes as StreamResult.Data).value
@@ -448,7 +568,7 @@ class CrmViewModel(
         val allShopBranches = (shopBranchesRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
         val allBrandProducts = (shopProductsRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
         val brandTransfers = (shopTransfersRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
-        val brandStaff = (shopStaffRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
+        val rawBrandStaff = (shopStaffRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
         val brandAttendance = (shopAttendanceRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
         val brandLeaves = (shopLeavesRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
         val brandSales = (shopSalesRes as StreamResult.Data).value.filter { it.resolvedBrand() == activeShopBrand }
@@ -461,6 +581,24 @@ class CrmViewModel(
         val todayAttendance = attendance.filter { it.dateKey == todayKey }
         val absentToday = todayAttendance.filter { it.resolvedStatus() == AttendanceStatus.ABSENT }
         val absentGuardIds = absentToday.map { it.guardId }.toSet()
+
+        val selectedGuardForRole = rawGuards.firstOrNull {
+            val targetId = guardOverride ?: profile.activeGuardId
+            targetId.isNotBlank() && it.id == targetId
+        } ?: rawGuards.firstOrNull {
+            pendingMobile.isNotBlank() && it.phone.equals(pendingMobile.trim(), ignoreCase = true)
+        } ?: rawGuards.firstOrNull()
+
+        // Privacy rule: in Staff session, redact phone/aadhar/dailyRate of other guards
+        val guards = if (isStaffSession) {
+            rawGuards.map { g ->
+                if (g.id == selectedGuardForRole?.id) g
+                else g.copy(phone = "", address = "", aadhar = "", dailyRate = 0.0)
+            }
+        } else {
+            rawGuards
+        }
+
         val availableReplacementGuards = guards.filter {
             it.available && it.id !in absentGuardIds
         }
@@ -481,13 +619,6 @@ class CrmViewModel(
                 earnedSalary = earned
             )
         }
-
-        val selectedGuardForRole = guards.firstOrNull {
-            val targetId = guardOverride ?: profile.activeGuardId
-            targetId.isNotBlank() && it.id == targetId
-        } ?: guards.firstOrNull {
-            pendingMobile.isNotBlank() && it.phone.equals(pendingMobile.trim(), ignoreCase = true)
-        } ?: guards.firstOrNull()
 
         val selectedClientGuard = guards.firstOrNull {
             !clientGuardOverride.isNullOrBlank() && it.id == clientGuardOverride
@@ -521,11 +652,21 @@ class CrmViewModel(
             allBrandProducts
         }
 
-        val selectedShopStaff = brandStaff.firstOrNull {
+        val selectedShopStaff = rawBrandStaff.firstOrNull {
             !shopStaffOverride.isNullOrBlank() && it.id == shopStaffOverride
-        } ?: brandStaff.firstOrNull {
+        } ?: rawBrandStaff.firstOrNull {
             pendingMobile.isNotBlank() && it.phone.equals(pendingMobile.trim(), ignoreCase = true)
-        } ?: brandStaff.firstOrNull()
+        } ?: rawBrandStaff.firstOrNull()
+
+        // Privacy rule: in Staff session, redact phone/salary of other shop staff
+        val brandStaff = if (isStaffSession) {
+            rawBrandStaff.map { st ->
+                if (st.id == selectedShopStaff?.id) st
+                else st.copy(phone = "", salaryMonthly = 0.0, salaryNotice = "")
+            }
+        } else {
+            rawBrandStaff
+        }
 
         val todayShopSales = brandSales.filter { it.dateKey == todayKey }
         val todayShopTotalSale = todayShopSales.sumOf { it.totalAmount }
@@ -535,6 +676,7 @@ class CrmViewModel(
             activeMode = activeMode,
             activeShopBrand = activeShopBrand,
             activeRole = activeRole,
+            isStaffSession = isStaffSession,
             todayKey = todayKey,
             guards = guards,
             attendance = attendance,
@@ -591,7 +733,31 @@ class CrmViewModel(
     // WORKSPACE & CREDENTIAL ACTIONS
     // =========================================================================
 
+    fun regenerateInviteLink(state: CrmUiState.Ready) {
+        if (isStaffSession) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repository.regenerateInviteCode(
+                    userId = currentUserId,
+                    oldCode = state.profile.ownerCode,
+                    oldToken = state.profile.inviteLinkToken,
+                    businessName = state.profile.businessName,
+                    mode = state.activeMode,
+                    brand = state.activeShopBrand
+                ).onSuccess { (newCode, _) ->
+                    _messages.tryEmit("New Invite Link & Owner Code ($newCode) generated. Old links disabled.")
+                }.onFailure { err ->
+                    _messages.tryEmit(err.localizedMessage ?: "Failed to regenerate invite link")
+                }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun switchMode(mode: BusinessMode) {
+        if (isStaffSession) return
         val currentState = uiState.value as? CrmUiState.Ready
         val currentBrand = currentState?.activeShopBrand ?: initialBrand
         val targetRole = if (currentState != null && currentState.activeRole in UserRole.rolesForMode(mode, currentBrand)) {
@@ -605,6 +771,7 @@ class CrmViewModel(
     }
 
     fun switchModeAndBrand(mode: BusinessMode, brand: ShopBrand, role: UserRole) {
+        if (isStaffSession) return
         val allowedRole = if (role in UserRole.rolesForMode(mode, brand)) role else UserRole.defaultRoleFor(mode, brand)
         runMutation("Switched to ${brand.label} (${allowedRole.label})") {
             repository.updateActiveModeBrandAndRole(mode, brand, allowedRole)
@@ -612,6 +779,7 @@ class CrmViewModel(
     }
 
     fun switchRole(role: UserRole) {
+        if (isStaffSession) return
         val currentState = uiState.value as? CrmUiState.Ready
         val currentBrand = currentState?.activeShopBrand ?: initialBrand
         val targetMode = when (role) {
@@ -634,8 +802,10 @@ class CrmViewModel(
 
     fun selectShopBranch(branchId: String) {
         _selectedShopBranchOverride.value = branchId
-        viewModelScope.launch {
-            repository.setActiveBranchId(branchId)
+        if (!isStaffSession) {
+            viewModelScope.launch {
+                repository.setActiveBranchId(branchId)
+            }
         }
     }
 
@@ -645,8 +815,10 @@ class CrmViewModel(
 
     fun selectGuardProfile(guardId: String) {
         _selectedGuardIdOverride.value = guardId
-        viewModelScope.launch {
-            repository.setActiveGuardId(guardId)
+        if (!isStaffSession) {
+            viewModelScope.launch {
+                repository.setActiveGuardId(guardId)
+            }
         }
     }
 

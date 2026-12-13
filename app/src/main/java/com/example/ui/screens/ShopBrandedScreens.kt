@@ -617,14 +617,20 @@ fun ShopStaffDashboardScreen(
                             color = OmzooTextBlack
                         )
                         Text(
-                            "Register your staff profile to mark Attendance, switch Morning/Evening Shift, view Sales & Salary Notification.",
+                            if (state.isStaffSession) {
+                                "Ask your Owner to add your staff profile so Attendance, Shift & Salary Notifications appear here."
+                            } else {
+                                "Register your staff profile to mark Attendance, switch Morning/Evening Shift, view Sales & Salary Notification."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = OmzooTextDarkGrey
                         )
-                        GoldenGradientButton(
-                            text = "Add Staff Profile",
-                            onClick = onOpenAddStaff
-                        )
+                        if (!state.isStaffSession) {
+                            GoldenGradientButton(
+                                text = "Add Staff Profile",
+                                onClick = onOpenAddStaff
+                            )
+                        }
                     }
                 }
             }

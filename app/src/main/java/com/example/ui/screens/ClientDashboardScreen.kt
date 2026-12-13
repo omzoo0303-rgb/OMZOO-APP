@@ -174,10 +174,12 @@ fun ClientDashboardScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = OmzooTextDarkGrey
                         )
-                        CompactGoldenButton(
-                            text = "Open Owner Portal",
-                            onClick = { onSwitchRole(UserRole.OWNER) }
-                        )
+                        if (!state.isStaffSession) {
+                            CompactGoldenButton(
+                                text = "Open Owner Portal",
+                                onClick = { onSwitchRole(UserRole.OWNER) }
+                            )
+                        }
                     }
                 }
             } else {

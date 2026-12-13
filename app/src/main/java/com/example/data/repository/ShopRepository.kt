@@ -45,11 +45,13 @@ data class ShopCartSelection(
 
 class ShopRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val workspaceOwnerUid: String = ""
 ) {
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: workspaceOwnerUid.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("User must sign in or join with an owner invite link before accessing Firestore.")
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 

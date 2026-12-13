@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -143,6 +144,7 @@ import com.example.ui.components.BranchTransferDialog
 import com.example.ui.components.CompactGoldenButton
 import com.example.ui.components.CreateOfferDialog
 import com.example.ui.components.DistributionOrderDialog
+import com.example.ui.components.InviteStaffDialog
 import com.example.ui.components.LoyaltyCustomerDialog
 import com.example.ui.components.OwnerLockDialog
 import com.example.ui.components.QuantityEntryDialog
@@ -181,6 +183,7 @@ fun MainWorkspaceHost(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val isLocked by viewModel.isMalikLocked.collectAsStateWithLifecycle()
     val lockError by viewModel.lockError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -240,6 +243,7 @@ fun MainWorkspaceHost(
     // Shared dialogs
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showRoleSwitchDialog by remember { mutableStateOf(false) }
+    var showInviteStaffDialog by remember { mutableStateOf(false) }
 
     when (val state = uiState) {
         CrmUiState.Loading -> {
@@ -373,7 +377,8 @@ fun MainWorkspaceHost(
                     )
                 },
                 onSelectRole = { viewModel.switchRole(it) },
-                onOpenRoleSwitchDialog = { showRoleSwitchDialog = true },
+                onOpenRoleSwitchDialog = { if (!state.isStaffSession) showRoleSwitchDialog = true },
+                onOpenInviteStaff = { if (!state.isStaffSession) showInviteStaffDialog = true },
                 onOpenQuickOwnerAdd = {
                     when (state.activeMode) {
                         BusinessMode.HOSPITALITY -> {
@@ -1155,7 +1160,7 @@ fun MainWorkspaceHost(
             // =================================================================
             // SHARED WORKSPACE DIALOGS
             // =================================================================
-            if (showRoleSwitchDialog) {
+            if (showRoleSwitchDialog && !state.isStaffSession) {
                 RoleSwitchDialog(
                     activeMode = state.activeMode,
                     activeShopBrand = state.activeShopBrand,
@@ -1180,7 +1185,16 @@ fun MainWorkspaceHost(
                 )
             }
 
-            if (showSettingsDialog) {
+            if (showInviteStaffDialog && !state.isStaffSession) {
+                InviteStaffDialog(
+                    profile = state.profile,
+                    isBusy = isBusy,
+                    onRegenerateLink = { viewModel.regenerateInviteLink(state) },
+                    onDismiss = { showInviteStaffDialog = false }
+                )
+            }
+
+            if (showSettingsDialog && !state.isStaffSession) {
                 AgencySettingsDialog(
                     profile = state.profile,
                     onDismiss = { showSettingsDialog = false },
@@ -1212,6 +1226,7 @@ private fun MainAdaptiveLayout(
     onSelectShopBrand: (ShopBrand) -> Unit,
     onSelectRole: (UserRole) -> Unit,
     onOpenRoleSwitchDialog: () -> Unit,
+    onOpenInviteStaff: () -> Unit,
     onOpenQuickOwnerAdd: () -> Unit,
     onDownloadDailyPdf: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1248,6 +1263,7 @@ private fun MainAdaptiveLayout(
                                     onSelectMode = onSelectMode,
                                     onSelectShopBrand = onSelectShopBrand,
                                     onSelectRole = onSelectRole,
+                                    onOpenInviteStaff = onOpenInviteStaff,
                                     onOpenSettings = onOpenSettings,
                                     onSignOut = onSignOut
                                 )
@@ -1273,6 +1289,7 @@ private fun MainAdaptiveLayout(
                     onSelectSuperOwnerTab = onSelectSuperOwnerTab,
                     onSelectGroceryOwnerTab = onSelectGroceryOwnerTab,
                     onOpenRoleSwitchDialog = onOpenRoleSwitchDialog,
+                    onOpenInviteStaff = onOpenInviteStaff,
                     onOpenQuickOwnerAdd = onOpenQuickOwnerAdd,
                     onDownloadDailyPdf = onDownloadDailyPdf,
                     onOpenSettings = onOpenSettings,
@@ -1329,6 +1346,10 @@ private fun MainAdaptiveLayout(
                                 onSelectRole(it)
                                 scope.launch { drawerState.close() }
                             },
+                            onOpenInviteStaff = {
+                                scope.launch { drawerState.close() }
+                                onOpenInviteStaff()
+                            },
                             onOpenSettings = {
                                 scope.launch { drawerState.close() }
                                 onOpenSettings()
@@ -1357,6 +1378,7 @@ private fun MainAdaptiveLayout(
                     onSelectSuperOwnerTab = onSelectSuperOwnerTab,
                     onSelectGroceryOwnerTab = onSelectGroceryOwnerTab,
                     onOpenRoleSwitchDialog = onOpenRoleSwitchDialog,
+                    onOpenInviteStaff = onOpenInviteStaff,
                     onOpenQuickOwnerAdd = onOpenQuickOwnerAdd,
                     onDownloadDailyPdf = onDownloadDailyPdf,
                     onOpenSettings = onOpenSettings,
@@ -1388,6 +1410,7 @@ private fun WorkspaceScaffoldBody(
     onSelectSuperOwnerTab: (ShopSuperOwnerTab) -> Unit,
     onSelectGroceryOwnerTab: (GroceryOwnerTab) -> Unit,
     onOpenRoleSwitchDialog: () -> Unit,
+    onOpenInviteStaff: () -> Unit,
     onOpenQuickOwnerAdd: () -> Unit,
     onDownloadDailyPdf: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1513,7 +1536,10 @@ private fun WorkspaceScaffoldBody(
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable(onClick = onOpenRoleSwitchDialog)
+                                .then(
+                                    if (!state.isStaffSession) Modifier.clickable(onClick = onOpenRoleSwitchDialog)
+                                    else Modifier
+                                )
                                 .testTag("topbar_role_button")
                         ) {
                             Row(
@@ -1535,16 +1561,48 @@ private fun WorkspaceScaffoldBody(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = "Switch role",
-                                    tint = OmzooGoldDeep,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                if (!state.isStaffSession) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = "Switch role",
+                                        tint = OmzooGoldDeep,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
 
-                        if (isManagerRole) {
+                        if (isManagerRole && !state.isStaffSession) {
+                            Surface(
+                                color = OmzooChampagneSoft,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, OmzooGoldBorder),
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onOpenInviteStaff)
+                                    .testTag("invite_staff_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonAdd,
+                                        contentDescription = "INVITE STAFF",
+                                        tint = OmzooGoldDeep,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "INVITE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OmzooTextBlack
+                                    )
+                                }
+                            }
+
                             IconButton(
                                 onClick = onDownloadDailyPdf,
                                 modifier = Modifier.testTag("topbar_pdf_btn")
@@ -1591,48 +1649,65 @@ private fun WorkspaceScaffoldBody(
                                 onDismissRequest = { showOverflowMenu = false },
                                 containerColor = OmzooPureWhite
                             ) {
-                                BusinessMode.entries
-                                    .filter { it != state.activeMode }
-                                    .forEach { otherMode ->
+                                if (!state.isStaffSession) {
+                                    if (isManagerRole) {
                                         DropdownMenuItem(
-                                            text = { Text("Switch to ${otherMode.label}", color = OmzooTextBlack) },
-                                            leadingIcon = { Icon(otherMode.icon(), contentDescription = null, tint = OmzooGoldDeep) },
+                                            text = { Text("INVITE STAFF", color = OmzooTextBlack, fontWeight = FontWeight.Bold) },
+                                            leadingIcon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = OmzooGoldDeep) },
                                             onClick = {
                                                 showOverflowMenu = false
-                                                onSelectMode(otherMode)
+                                                onOpenInviteStaff()
                                             }
                                         )
                                     }
-                                DropdownMenuItem(
-                                    text = { Text("Switch Role / Brand", color = OmzooTextBlack) },
-                                    leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = OmzooGoldDeep) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onOpenRoleSwitchDialog()
-                                    }
-                                )
-                                if (isManagerRole) {
+                                    BusinessMode.entries
+                                        .filter { it != state.activeMode }
+                                        .forEach { otherMode ->
+                                            DropdownMenuItem(
+                                                text = { Text("Switch to ${otherMode.label}", color = OmzooTextBlack) },
+                                                leadingIcon = { Icon(otherMode.icon(), contentDescription = null, tint = OmzooGoldDeep) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onSelectMode(otherMode)
+                                                }
+                                            )
+                                        }
                                     DropdownMenuItem(
-                                        text = { Text("Workspace Settings", color = OmzooTextBlack) },
-                                        leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null, tint = OmzooGoldDeep) },
+                                        text = { Text("Switch Role / Brand", color = OmzooTextBlack) },
+                                        leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = OmzooGoldDeep) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            onOpenSettings()
+                                            onOpenRoleSwitchDialog()
                                         }
                                     )
-                                    if (state.profile.hasConfiguredPasscode()) {
+                                    if (isManagerRole) {
                                         DropdownMenuItem(
-                                            text = { Text("Lock Owner Portal", color = OmzooTextBlack) },
-                                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = OmzooGoldDeep) },
+                                            text = { Text("Workspace Settings", color = OmzooTextBlack) },
+                                            leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null, tint = OmzooGoldDeep) },
                                             onClick = {
                                                 showOverflowMenu = false
-                                                onLockWorkspace()
+                                                onOpenSettings()
                                             }
                                         )
+                                        if (state.profile.hasConfiguredPasscode()) {
+                                            DropdownMenuItem(
+                                                text = { Text("Lock Owner Portal", color = OmzooTextBlack) },
+                                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = OmzooGoldDeep) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onLockWorkspace()
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_sign_out), color = OmzooRose) },
+                                    text = {
+                                        Text(
+                                            if (state.isStaffSession) "Exit Team / Sign Out" else stringResource(R.string.action_sign_out),
+                                            color = OmzooRose
+                                        )
+                                    },
                                     leadingIcon = {
                                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = OmzooRose)
                                     },
@@ -1790,6 +1865,7 @@ private fun WorkspaceSidebarContent(
     onSelectMode: (BusinessMode) -> Unit,
     onSelectShopBrand: (ShopBrand) -> Unit,
     onSelectRole: (UserRole) -> Unit,
+    onOpenInviteStaff: () -> Unit,
     onOpenSettings: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -1853,70 +1929,71 @@ private fun WorkspaceSidebarContent(
             }
         }
 
-        // Business Mode Switcher
-        Text(
-            text = "BUSINESS MODE",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = OmzooGoldDeep,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-        )
-        BusinessMode.entries.forEach { mode ->
-            val selected = mode == state.activeMode
-            NavigationDrawerItem(
-                label = {
-                    Text(
-                        text = "${mode.number}. ${mode.label}",
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                selected = selected,
-                onClick = { onSelectMode(mode) },
-                icon = { Icon(mode.icon(), contentDescription = null) },
-                colors = NavigationDrawerItemDefaults.colors(
-                    selectedContainerColor = OmzooChampagneSoft,
-                    selectedIconColor = OmzooGoldDeep,
-                    selectedTextColor = OmzooTextBlack,
-                    unselectedContainerColor = OmzooPureWhite,
-                    unselectedIconColor = OmzooTextDarkGrey,
-                    unselectedTextColor = OmzooTextDarkGrey
-                ),
+        if (state.isStaffSession) {
+            Surface(
+                color = OmzooChampagneSoft.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .then(
-                        if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp))
-                        else Modifier
+                border = BorderStroke(1.dp, OmzooGoldBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "STAFF PRIVACY MODE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = OmzooGoldDeep
                     )
-                    .testTag("sidebar_mode_${mode.name.lowercase()}")
-            )
-        }
+                    Text(
+                        text = "You have role-scoped access to ${state.profile.businessName} as ${state.activeRole.label}. Owner reports, other staff contacts, and unrelated dashboards are locked.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OmzooTextDarkGrey
+                    )
+                }
+            }
+        } else {
+            if (isManagerRole) {
+                NavigationDrawerItem(
+                    label = { Text("INVITE STAFF", fontWeight = FontWeight.Bold) },
+                    selected = true,
+                    onClick = onOpenInviteStaff,
+                    icon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null) },
+                    colors = NavigationDrawerItemDefaults.colors(
+                        selectedContainerColor = OmzooChampagneSoft,
+                        selectedIconColor = OmzooGoldDeep,
+                        selectedTextColor = OmzooTextBlack
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .border(1.2.dp, OmzooGoldBorder, RoundedCornerShape(14.dp))
+                        .testTag("sidebar_invite_staff_btn")
+                )
+            }
 
-        if (state.activeMode == BusinessMode.SHOPS) {
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                color = OmzooGoldBorderSubtle
-            )
+            // Business Mode Switcher
             Text(
-                text = "SHOP BRAND",
+                text = "BUSINESS MODE",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = OmzooGoldDeep,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
             )
-            ShopBrand.entries.forEach { brand ->
-                val selected = brand == state.activeShopBrand
+            BusinessMode.entries.forEach { mode ->
+                val selected = mode == state.activeMode
                 NavigationDrawerItem(
                     label = {
                         Text(
-                            text = "${brand.number}. ${brand.label}",
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            text = "${mode.number}. ${mode.label}",
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     selected = selected,
-                    onClick = { onSelectShopBrand(brand) },
-                    icon = { Icon(brand.icon(), contentDescription = null) },
+                    onClick = { onSelectMode(mode) },
+                    icon = { Icon(mode.icon(), contentDescription = null) },
                     colors = NavigationDrawerItemDefaults.colors(
                         selectedContainerColor = OmzooChampagneSoft,
                         selectedIconColor = OmzooGoldDeep,
@@ -1931,179 +2008,222 @@ private fun WorkspaceSidebarContent(
                             if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp))
                             else Modifier
                         )
-                        .testTag("sidebar_brand_${brand.name.lowercase()}")
+                        .testTag("sidebar_mode_${mode.name.lowercase()}")
                 )
             }
-        }
 
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 4.dp),
-            color = OmzooGoldBorderSubtle
-        )
-
-        if (isManagerRole) {
-            Text(
-                text = "OWNER NAVIGATION",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = OmzooGoldDeep,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
-
-            val drawerItemColors = NavigationDrawerItemDefaults.colors(
-                selectedContainerColor = OmzooChampagneSoft,
-                selectedIconColor = OmzooGoldDeep,
-                selectedTextColor = OmzooTextBlack,
-                unselectedContainerColor = OmzooPureWhite,
-                unselectedIconColor = OmzooTextDarkGrey,
-                unselectedTextColor = OmzooTextDarkGrey
-            )
-
-            when {
-                state.activeMode == BusinessMode.HOSPITALITY -> {
-                    hospOwnerBottomNavItems.forEach { item ->
-                        val selected = hospOwnerTab == item.tab
-                        NavigationDrawerItem(
-                            label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                            selected = selected,
-                            onClick = { onSelectHospOwnerTab(item.tab) },
-                            icon = { Icon(item.icon, contentDescription = null) },
-                            colors = drawerItemColors,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
-                                .testTag("sidebar_hosp_${item.tab.name.lowercase()}")
-                        )
-                    }
-                }
-                state.activeMode == BusinessMode.SHOPS && state.activeRole == UserRole.BRANCH_OWNER -> {
-                    branchOwnerBottomNavItems.forEach { item ->
-                        val selected = branchOwnerTab == item.tab
-                        NavigationDrawerItem(
-                            label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                            selected = selected,
-                            onClick = { onSelectBranchOwnerTab(item.tab) },
-                            icon = { Icon(item.icon, contentDescription = null) },
-                            colors = drawerItemColors,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
-                                .testTag("sidebar_branch_${item.tab.name.lowercase()}")
-                        )
-                    }
-                }
-                state.activeMode == BusinessMode.SHOPS && state.activeRole == UserRole.SUPER_OWNER -> {
-                    superOwnerBottomNavItems.forEach { item ->
-                        val selected = superOwnerTab == item.tab
-                        NavigationDrawerItem(
-                            label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                            selected = selected,
-                            onClick = { onSelectSuperOwnerTab(item.tab) },
-                            icon = { Icon(item.icon, contentDescription = null) },
-                            colors = drawerItemColors,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
-                                .testTag("sidebar_super_${item.tab.name.lowercase()}")
-                        )
-                    }
-                }
-                state.activeMode == BusinessMode.SHOPS && state.activeRole == UserRole.GROCERY_OWNER -> {
-                    groceryOwnerBottomNavItems.forEach { item ->
-                        val selected = groceryOwnerTab == item.tab
-                        NavigationDrawerItem(
-                            label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                            selected = selected,
-                            onClick = { onSelectGroceryOwnerTab(item.tab) },
-                            icon = { Icon(item.icon, contentDescription = null) },
-                            colors = drawerItemColors,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
-                                .testTag("sidebar_grocery_${item.tab.name.lowercase()}")
-                        )
-                    }
-                }
-                else -> {
-                    ownerBottomNavItems.forEach { item ->
-                        val selected = ownerTab == item.tab
-                        NavigationDrawerItem(
-                            label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                            selected = selected,
-                            onClick = { onSelectOwnerTab(item.tab) },
-                            icon = { Icon(item.icon, contentDescription = null) },
-                            colors = drawerItemColors,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
-                                .testTag("sidebar_owner_${item.tab.name.lowercase()}")
-                        )
-                    }
+            if (state.activeMode == BusinessMode.SHOPS) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = OmzooGoldBorderSubtle
+                )
+                Text(
+                    text = "SHOP BRAND",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = OmzooGoldDeep,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
+                ShopBrand.entries.forEach { brand ->
+                    val selected = brand == state.activeShopBrand
+                    NavigationDrawerItem(
+                        label = {
+                            Text(
+                                text = "${brand.number}. ${brand.label}",
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        selected = selected,
+                        onClick = { onSelectShopBrand(brand) },
+                        icon = { Icon(brand.icon(), contentDescription = null) },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            selectedContainerColor = OmzooChampagneSoft,
+                            selectedIconColor = OmzooGoldDeep,
+                            selectedTextColor = OmzooTextBlack,
+                            unselectedContainerColor = OmzooPureWhite,
+                            unselectedIconColor = OmzooTextDarkGrey,
+                            unselectedTextColor = OmzooTextDarkGrey
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .then(
+                                if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp))
+                                else Modifier
+                            )
+                            .testTag("sidebar_brand_${brand.name.lowercase()}")
+                    )
                 }
             }
 
-            NavigationDrawerItem(
-                label = { Text("Workspace Settings", fontWeight = FontWeight.Medium) },
-                selected = false,
-                onClick = onOpenSettings,
-                icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                colors = NavigationDrawerItemDefaults.colors(
-                    unselectedContainerColor = OmzooPureWhite,
-                    unselectedIconColor = OmzooTextDarkGrey,
-                    unselectedTextColor = OmzooTextDarkGrey
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("sidebar_settings_btn")
-            )
-
             HorizontalDivider(
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier.padding(vertical = 4.dp),
                 color = OmzooGoldBorderSubtle
             )
-        }
 
-        Text(
-            text = if (state.activeMode == BusinessMode.SHOPS) {
-                "${state.activeShopBrand.label.uppercase()} ROLES"
-            } else {
-                "${state.activeMode.label.uppercase()} ROLES"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = OmzooGoldDeep,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
+            if (isManagerRole) {
+                Text(
+                    text = "OWNER NAVIGATION",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = OmzooGoldDeep,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
 
-        UserRole.rolesForMode(state.activeMode, state.activeShopBrand).forEach { role ->
-            val selected = role == state.activeRole
-            NavigationDrawerItem(
-                label = {
-                    Text(
-                        text = "${role.number}. ${role.label}",
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                selected = selected,
-                onClick = { onSelectRole(role) },
-                icon = { Icon(role.icon(), contentDescription = null) },
-                colors = NavigationDrawerItemDefaults.colors(
+                val drawerItemColors = NavigationDrawerItemDefaults.colors(
                     selectedContainerColor = OmzooChampagneSoft,
                     selectedIconColor = OmzooGoldDeep,
                     selectedTextColor = OmzooTextBlack,
                     unselectedContainerColor = OmzooPureWhite,
                     unselectedIconColor = OmzooTextDarkGrey,
                     unselectedTextColor = OmzooTextDarkGrey
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .then(
-                        if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp))
-                        else Modifier
-                    )
-                    .testTag("sidebar_role_${role.name.lowercase()}")
+                )
+
+                when {
+                    state.activeMode == BusinessMode.HOSPITALITY -> {
+                        hospOwnerBottomNavItems.forEach { item ->
+                            val selected = hospOwnerTab == item.tab
+                            NavigationDrawerItem(
+                                label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                selected = selected,
+                                onClick = { onSelectHospOwnerTab(item.tab) },
+                                icon = { Icon(item.icon, contentDescription = null) },
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
+                                    .testTag("sidebar_hosp_${item.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                    state.activeMode == BusinessMode.SHOPS && state.activeRole == UserRole.BRANCH_OWNER -> {
+                        branchOwnerBottomNavItems.forEach { item ->
+                            val selected = branchOwnerTab == item.tab
+                            NavigationDrawerItem(
+                                label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                selected = selected,
+                                onClick = { onSelectBranchOwnerTab(item.tab) },
+                                icon = { Icon(item.icon, contentDescription = null) },
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
+                                    .testTag("sidebar_branch_${item.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                    state.activeMode == BusinessMode.SHOPS && state.activeRole == UserRole.SUPER_OWNER -> {
+                        superOwnerBottomNavItems.forEach { item ->
+                            val selected = superOwnerTab == item.tab
+                            NavigationDrawerItem(
+                                label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                selected = selected,
+                                onClick = { onSelectSuperOwnerTab(item.tab) },
+                                icon = { Icon(item.icon, contentDescription = null) },
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
+                                    .testTag("sidebar_super_${item.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                    state.activeMode == BusinessMode.SHOPS && state.activeRole == UserRole.GROCERY_OWNER -> {
+                        groceryOwnerBottomNavItems.forEach { item ->
+                            val selected = groceryOwnerTab == item.tab
+                            NavigationDrawerItem(
+                                label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                selected = selected,
+                                onClick = { onSelectGroceryOwnerTab(item.tab) },
+                                icon = { Icon(item.icon, contentDescription = null) },
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
+                                    .testTag("sidebar_grocery_${item.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                    else -> {
+                        ownerBottomNavItems.forEach { item ->
+                            val selected = ownerTab == item.tab
+                            NavigationDrawerItem(
+                                label = { Text(item.tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                                selected = selected,
+                                onClick = { onSelectOwnerTab(item.tab) },
+                                icon = { Icon(item.icon, contentDescription = null) },
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .then(if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp)) else Modifier)
+                                    .testTag("sidebar_owner_${item.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+
+                NavigationDrawerItem(
+                    label = { Text("Workspace Settings", fontWeight = FontWeight.Medium) },
+                    selected = false,
+                    onClick = onOpenSettings,
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                    colors = NavigationDrawerItemDefaults.colors(
+                        unselectedContainerColor = OmzooPureWhite,
+                        unselectedIconColor = OmzooTextDarkGrey,
+                        unselectedTextColor = OmzooTextDarkGrey
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("sidebar_settings_btn")
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = OmzooGoldBorderSubtle
+                )
+            }
+
+            Text(
+                text = if (state.activeMode == BusinessMode.SHOPS) {
+                    "${state.activeShopBrand.label.uppercase()} ROLES"
+                } else {
+                    "${state.activeMode.label.uppercase()} ROLES"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = OmzooGoldDeep,
+                modifier = Modifier.padding(horizontal = 12.dp)
             )
+
+            UserRole.rolesForMode(state.activeMode, state.activeShopBrand).forEach { role ->
+                val selected = role == state.activeRole
+                NavigationDrawerItem(
+                    label = {
+                        Text(
+                            text = "${role.number}. ${role.label}",
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    selected = selected,
+                    onClick = { onSelectRole(role) },
+                    icon = { Icon(role.icon(), contentDescription = null) },
+                    colors = NavigationDrawerItemDefaults.colors(
+                        selectedContainerColor = OmzooChampagneSoft,
+                        selectedIconColor = OmzooGoldDeep,
+                        selectedTextColor = OmzooTextBlack,
+                        unselectedContainerColor = OmzooPureWhite,
+                        unselectedIconColor = OmzooTextDarkGrey,
+                        unselectedTextColor = OmzooTextDarkGrey
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .then(
+                            if (selected) Modifier.border(1.dp, OmzooGoldBorder, RoundedCornerShape(14.dp))
+                            else Modifier
+                        )
+                        .testTag("sidebar_role_${role.name.lowercase()}")
+                )
+            }
         }
 
         Spacer(modifier = Modifier.weight(1f, fill = false))
@@ -2113,7 +2233,12 @@ private fun WorkspaceSidebarContent(
         )
 
         NavigationDrawerItem(
-            label = { Text(stringResource(R.string.action_sign_out), fontWeight = FontWeight.SemiBold) },
+            label = {
+                Text(
+                    if (state.isStaffSession) "Exit Team / Sign Out" else stringResource(R.string.action_sign_out),
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
             selected = false,
             onClick = onSignOut,
             icon = { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null) },

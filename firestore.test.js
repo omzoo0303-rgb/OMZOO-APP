@@ -537,3 +537,279 @@ test("Mode 3 Shop's collections: Icecream, Colddrink crates/distributors, Grocer
     bobDb.collection("users").doc(ALICE_UID).collection("groceryBakiCustomers").get()
   );
 });
+
+test("Invites lookup & revocation: unauth single-doc get succeeds, list fails, and cross-owner writes fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 3000);
+
+  const inviteDoc = {
+    ownerUid: ALICE_UID,
+    ownerCode: "458921",
+    inviteLinkToken: "ABC123XY",
+    businessName: "OMZOO Icecream",
+    activeMode: "SHOPS",
+    activeShopBrand: "ICECREAM",
+    active: true,
+    createdAt: past,
+    updatedAt: past,
+  };
+
+  await assertSucceeds(aliceDb.collection("invites").doc("458921").set(inviteDoc));
+  await assertSucceeds(aliceDb.collection("invites").doc("ABC123XY").set(inviteDoc));
+
+  // Staff joining with link/code can get specific document
+  await assertSucceeds(unauthDb.collection("invites").doc("458921").get());
+  await assertSucceeds(unauthDb.collection("invites").doc("ABC123XY").get());
+
+  // Enumeration is strictly blocked
+  await assertFails(unauthDb.collection("invites").get());
+  await assertFails(aliceDb.collection("invites").get());
+
+  // Bob cannot overwrite or delete Alice's invite docs
+  await assertFails(
+    bobDb.collection("invites").doc("458921").set({
+      ...inviteDoc,
+      ownerUid: BOB_UID,
+    })
+  );
+  await assertFails(bobDb.collection("invites").doc("ABC123XY").delete());
+
+  // Owner regenerates/revokes old invite
+  await assertSucceeds(aliceDb.collection("invites").doc("458921").delete());
+  await assertSucceeds(aliceDb.collection("invites").doc("ABC123XY").delete());
+});
+
+test("Subscription plans & Owner subscription status: strictly authenticated / owner-only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("subscriptionPlans").doc("monthly").set({
+      name: "OMZOO Monthly Gold",
+      price: 999.0,
+      durationDays: 30,
+      description: "Full CRM suite",
+      features: ["All 3 Modes", "Cloud Sync"],
+      active: true,
+      upiId: "omzoo.business@oksbi",
+    })
+  );
+  await assertSucceeds(aliceDb.collection("subscriptionPlans").get());
+
+  // Staff / unauthenticated users NEVER read or modify plans
+  await assertFails(unauthDb.collection("subscriptionPlans").get());
+  await assertFails(
+    unauthDb.collection("subscriptionPlans").doc("hacked").set({
+      name: "Free",
+      price: 0,
+      durationDays: 30,
+      description: "x",
+      features: [],
+      active: true,
+    })
+  );
+
+  // Owner subscription doc strictly owner-only
+  const nowMs = Date.now();
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("subscription").doc("status").set({
+      planId: "monthly",
+      planName: "OMZOO Monthly Gold",
+      amountPaid: 999.0,
+      activatedAtEpochMs: nowMs,
+      expiresAtEpochMs: nowMs + 30 * 24 * 60 * 60 * 1000,
+      active: true,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("subscription").doc("status").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("subscription").doc("status").get()
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("subscription").doc("status").get()
+  );
+});
+
+test("Joined Staff session: least-privilege operational writes succeed; private collections & salary tampering fail; revocation blocks access", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const staffDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 5000);
+
+  // Owner sets up active workspace with ownerCode and inviteLinkToken
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      malikName: "OMZOO Owner",
+      mobileNumber: "9876543210",
+      businessName: "OMZOO Operations",
+      activeMode: "SHOPS",
+      activeShopBrand: "ICECREAM",
+      activeRole: "BRANCH_OWNER",
+      ownerCode: "458921",
+      inviteLinkToken: "ABC123XY",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Seed Guard, ShopStaff, ShopProduct, HospitalityOrder, HospitalityStaff, Distributor
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guards").doc("g1").set({
+      userId: ALICE_UID,
+      name: "Ravi Guard",
+      phone: "9811110000",
+      address: "Gate 2",
+      aadhar: "123456789012",
+      shift: "MORNING",
+      assignedSite: "Tower A",
+      dailyRate: 700.0,
+      available: true,
+      sharingLocation: false,
+      lastLat: 0.0,
+      lastLng: 0.0,
+      lastLocationLabel: "",
+      lastLocationEpochMs: 0,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("shopStaff").doc("st1").set({
+      userId: ALICE_UID,
+      brand: "ICECREAM",
+      name: "Neha Staff",
+      phone: "9822223333",
+      shift: "MORNING",
+      salaryMonthly: 15000.0,
+      salaryStatus: "PENDING",
+      salaryNotice: "",
+      onDuty: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("hospitalityStaff").doc("hs1").set({
+      userId: ALICE_UID,
+      name: "Waiter 1",
+      phone: "9833334444",
+      staffRole: "WAITER",
+      shift: "MORNING",
+      salaryMonthly: 12000.0,
+      onDuty: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("shopProducts").doc("p1").set({
+      userId: ALICE_UID,
+      brand: "COLDDRINK",
+      name: "Cola 500ml",
+      unitLabel: "Bottle",
+      price: 40.0,
+      costPrice: 30.0,
+      stockQty: 50,
+      lowStockThreshold: 10,
+      cratesCount: 2,
+      looseBottlesCount: 2,
+      emptyBottlesReturned: 0,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Staff CANNOT read owner's private user profile, hospitalityStaff, complaints, distributors, or shopTransfers
+  await assertFails(staffDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(staffDb.collection("users").doc(ALICE_UID).collection("hospitalityStaff").get());
+  await assertFails(staffDb.collection("users").doc(ALICE_UID).collection("complaints").get());
+  await assertFails(staffDb.collection("users").doc(ALICE_UID).collection("shopDistributors").get());
+  await assertFails(staffDb.collection("users").doc(ALICE_UID).collection("shopTransfers").get());
+
+  // Staff CAN update guard live GPS fields, CANNOT tamper with guard dailyRate or aadhar
+  await assertSucceeds(
+    staffDb.collection("users").doc(ALICE_UID).collection("guards").doc("g1").update({
+      sharingLocation: true,
+      lastLat: 28.6139,
+      lastLng: 77.2090,
+      lastLocationLabel: "Tower A Gate",
+      lastLocationEpochMs: Date.now() - 100,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(
+    staffDb.collection("users").doc(ALICE_UID).collection("guards").doc("g1").update({
+      dailyRate: 5000.0,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Staff CAN toggle own shift/onDuty on shopStaff, CANNOT change salaryMonthly or salaryStatus
+  await assertSucceeds(
+    staffDb.collection("users").doc(ALICE_UID).collection("shopStaff").doc("st1").update({
+      shift: "EVENING",
+      onDuty: false,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(
+    staffDb.collection("users").doc(ALICE_UID).collection("shopStaff").doc("st1").update({
+      salaryMonthly: 99999.0,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Staff CAN log a shopSale & update product stockQty, CANNOT tamper with product price
+  await assertSucceeds(
+    staffDb.collection("users").doc(ALICE_UID).collection("shopSales").doc("sale_st1").set({
+      userId: ALICE_UID,
+      brand: "COLDDRINK",
+      billNumber: "BILL-01",
+      itemsSummary: "2x Cola 500ml",
+      subtotal: 80.0,
+      discountAmount: 0.0,
+      totalAmount: 80.0,
+      paidAmount: 80.0,
+      bakiAmount: 0.0,
+      paymentMode: "CASH_PAID",
+      dateKey: "2026-12-13",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    staffDb.collection("users").doc(ALICE_UID).collection("shopProducts").doc("p1").update({
+      stockQty: 48,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(
+    staffDb.collection("users").doc(ALICE_UID).collection("shopProducts").doc("p1").update({
+      price: 1.0,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Cross-owner isolation: Bob still cannot read Alice's operational data
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("shopSales").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("guards").get());
+
+  // Instant workspace invite deactivation blocks staff
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      inviteLinkToken: "",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+  await assertFails(staffDb.collection("users").doc(ALICE_UID).collection("guards").get());
+});
+

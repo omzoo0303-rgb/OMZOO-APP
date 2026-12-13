@@ -18,10 +18,58 @@
         "activeGuardId": { "type": "string" },
         "activeClientName": { "type": "string" },
         "activeClientPhone": { "type": "string" },
+        "ownerCode": { "type": "string" },
+        "inviteLinkToken": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "malikName", "businessName", "activeMode", "activeRole", "createdAt", "updatedAt"]
+    },
+    "InviteRecord": {
+      "title": "InviteRecord",
+      "description": "Single-document invite lookup keyed by 6-digit ownerCode or 8-char inviteLinkToken for JOIN WITH LINK staff onboarding.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerCode": { "type": "string" },
+        "inviteLinkToken": { "type": "string" },
+        "businessName": { "type": "string" },
+        "activeMode": { "type": "string", "enum": ["SECURITY", "HOSPITALITY", "SHOPS"] },
+        "activeShopBrand": { "type": "string", "enum": ["ICECREAM", "COLDDRINK", "GROCERY"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerCode", "inviteLinkToken", "businessName", "activeMode", "activeShopBrand", "active", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Dynamic OMZOO CRM subscription plans managed by Admin and viewed by Owners.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "price": { "type": "number" },
+        "durationDays": { "type": "integer" },
+        "description": { "type": "string" },
+        "features": { "type": "array", "items": { "type": "string" } },
+        "active": { "type": "boolean" },
+        "upiId": { "type": "string" }
+      },
+      "required": ["name", "price", "durationDays", "description", "features", "active"]
+    },
+    "OwnerSubscriptionStatus": {
+      "title": "OwnerSubscriptionStatus",
+      "description": "Owner-only subscription activation and expiry record.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "amountPaid": { "type": "number" },
+        "activatedAtEpochMs": { "type": "integer" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["planId", "planName", "amountPaid", "activatedAtEpochMs", "expiresAtEpochMs", "active"]
     },
     "SecurityGuard": {
       "title": "SecurityGuard",
@@ -496,9 +544,21 @@
     }
   },
   "firestore": {
+    "/invites/{inviteKey}": {
+      "schema": { "$ref": "#/entities/InviteRecord" },
+      "description": "Single-document invite lookup keyed by 6-digit ownerCode or 8-char inviteLinkToken (list disabled)."
+    },
+    "/subscriptionPlans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Dynamic subscription plans (Owner/Admin authenticated access only)."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserWorkspaceProfile" },
       "description": "Workspace profile, active mode, brand & role."
+    },
+    "/users/{userId}/subscription/{docId}": {
+      "schema": { "$ref": "#/entities/OwnerSubscriptionStatus" },
+      "description": "Owner-only active subscription plan and expiry."
     },
     "/users/{userId}/guards/{guardId}": {
       "schema": { "$ref": "#/entities/SecurityGuard" },

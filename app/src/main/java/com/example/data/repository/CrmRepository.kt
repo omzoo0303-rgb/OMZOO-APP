@@ -40,7 +40,8 @@ import java.util.Locale
 
 class CrmRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val workspaceOwnerUid: String = ""
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -50,9 +51,42 @@ class CrmRepository(
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: workspaceOwnerUid.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("User must sign in or join with an owner invite link before accessing Firestore.")
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
+
+    private fun generateOwnerCode(): String = (100000..999999).random().toString()
+
+    private fun generateInviteToken(): String =
+        java.util.UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
+
+    private suspend fun syncInviteDocs(
+        ownerUid: String,
+        ownerCode: String,
+        inviteToken: String,
+        businessName: String,
+        mode: BusinessMode,
+        brand: ShopBrand
+    ) {
+        if (ownerUid.isBlank() || ownerCode.isBlank() || inviteToken.isBlank()) return
+        val cleanBusiness = businessName.trim().ifBlank { "OMZOO Operations" }.take(80)
+        val payload = mapOf(
+            "ownerUid" to ownerUid,
+            "ownerCode" to ownerCode,
+            "inviteLinkToken" to inviteToken,
+            "businessName" to cleanBusiness,
+            "activeMode" to mode.name,
+            "activeShopBrand" to brand.name,
+            "active" to true,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        runCatching {
+            db.collection("invites").document(ownerCode).set(payload).await()
+            db.collection("invites").document(inviteToken).set(payload).await()
+        }
+    }
 
     fun observeProfile(userId: String): Flow<UserWorkspaceProfile?> = flow {
         require(userId.isNotBlank()) { "User ID must not be blank" }
@@ -189,12 +223,21 @@ class CrmRepository(
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ) ?: UserWorkspaceProfile(userId = uid)
 
+                val ensuredCode = existing.ownerCode.ifBlank { generateOwnerCode() }
+                val ensuredToken = existing.inviteLinkToken.ifBlank { generateInviteToken() }
+
                 val updates = mutableMapOf<String, Any>(
                     "activeMode" to initialMode.name,
                     "activeShopBrand" to initialBrand.name,
                     "activeRole" to initialRole.name,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (existing.ownerCode.isBlank()) {
+                    updates["ownerCode"] = ensuredCode
+                }
+                if (existing.inviteLinkToken.isBlank()) {
+                    updates["inviteLinkToken"] = ensuredToken
+                }
                 if (initialRole == UserRole.CLIENT && clientName.isNotBlank()) {
                     updates["activeClientName"] = clientName.trim().take(80)
                     updates["activeClientPhone"] = mobileNumber.trim().take(24)
@@ -209,11 +252,21 @@ class CrmRepository(
                     existing = existing.copy(mobileNumber = cleanMobile, passcodeSalt = salt, passcodeHash = hash)
                 }
                 ref.update(updates).await()
+                syncInviteDocs(
+                    ownerUid = uid,
+                    ownerCode = ensuredCode,
+                    inviteToken = ensuredToken,
+                    businessName = existing.businessName,
+                    mode = initialMode,
+                    brand = initialBrand
+                )
                 return Result.success(
                     existing.copy(
                         activeMode = initialMode.name,
                         activeShopBrand = initialBrand.name,
-                        activeRole = initialRole.name
+                        activeRole = initialRole.name,
+                        ownerCode = ensuredCode,
+                        inviteLinkToken = ensuredToken
                     )
                 )
             }
@@ -227,6 +280,8 @@ class CrmRepository(
                 BusinessMode.SHOPS -> "OMZOO ${initialBrand.label}"
                 BusinessMode.SECURITY -> "OMZOO Security"
             }
+            val newOwnerCode = generateOwnerCode()
+            val newInviteToken = generateInviteToken()
 
             val payload = mapOf(
                 "userId" to uid,
@@ -242,10 +297,20 @@ class CrmRepository(
                 "activeGuardId" to "",
                 "activeClientName" to clientName.trim().take(80),
                 "activeClientPhone" to if (initialRole == UserRole.CLIENT) cleanMobile else "",
+                "ownerCode" to newOwnerCode,
+                "inviteLinkToken" to newInviteToken,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             ref.set(payload).await()
+            syncInviteDocs(
+                ownerUid = uid,
+                ownerCode = newOwnerCode,
+                inviteToken = newInviteToken,
+                businessName = defaultBusinessName,
+                mode = initialMode,
+                brand = initialBrand
+            )
             Result.success(
                 UserWorkspaceProfile(
                     id = uid,
@@ -260,7 +325,9 @@ class CrmRepository(
                     activeRole = initialRole.name,
                     activeBranchId = "",
                     activeClientName = clientName.trim().take(80),
-                    activeClientPhone = if (initialRole == UserRole.CLIENT) cleanMobile else ""
+                    activeClientPhone = if (initialRole == UserRole.CLIENT) cleanMobile else "",
+                    ownerCode = newOwnerCode,
+                    inviteLinkToken = newInviteToken
                 )
             )
         } catch (e: CancellationException) {
@@ -994,6 +1061,125 @@ class CrmRepository(
         val toLog = firestoreError ?: (error as? Exception)
         if (toLog != null && auth.currentUser?.uid == expectedUid) {
             handleFirestoreError(toLog, operationType, path)
+        }
+    }
+
+    suspend fun findOwnerByCodeOrToken(codeOrToken: String): Result<UserWorkspaceProfile?> {
+        return try {
+            val raw = codeOrToken.trim()
+            if (raw.isBlank()) return Result.success(null)
+            val candidate = raw
+                .substringAfterLast("/")
+                .substringBefore("?")
+                .trim()
+                .uppercase()
+            if (candidate.isBlank() || candidate.length > 64) return Result.success(null)
+
+            val snap = db.collection("invites").document(candidate).get().await()
+            if (snap.exists() && snap.getBoolean("active") == true) {
+                val ownerUid = snap.getString("ownerUid").orEmpty()
+                if (ownerUid.isNotBlank()) {
+                    return Result.success(
+                        UserWorkspaceProfile(
+                            id = ownerUid,
+                            userId = ownerUid,
+                            businessName = snap.getString("businessName").orEmpty().ifBlank { "OMZOO Operations" },
+                            activeMode = snap.getString("activeMode").orEmpty().ifBlank { BusinessMode.SECURITY.name },
+                            activeShopBrand = snap.getString("activeShopBrand").orEmpty().ifBlank { ShopBrand.ICECREAM.name },
+                            ownerCode = snap.getString("ownerCode").orEmpty(),
+                            inviteLinkToken = snap.getString("inviteLinkToken").orEmpty()
+                        )
+                    )
+                }
+            }
+            Result.success(null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "invites/${codeOrToken.trim()}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun verifyStaffInviteToken(token: String, expectedOwnerUid: String): Result<Boolean> {
+        return try {
+            val cleanToken = token.trim().uppercase()
+            if (cleanToken.isBlank() || expectedOwnerUid.isBlank()) {
+                return Result.success(false)
+            }
+            val snap = db.collection("invites").document(cleanToken).get().await()
+            val valid = snap.exists() &&
+                snap.getBoolean("active") == true &&
+                snap.getString("ownerUid") == expectedOwnerUid
+            Result.success(valid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "invites/$token")
+            Result.failure(e)
+        }
+    }
+
+    fun observeInviteValid(token: String, expectedOwnerUid: String): Flow<Boolean> = flow {
+        val cleanToken = token.trim().uppercase()
+        if (cleanToken.isBlank() || expectedOwnerUid.isBlank()) {
+            emit(false)
+            return@flow
+        }
+        val docRef = db.collection("invites").document(cleanToken)
+        emitAll(
+            docRef.snapshots().map { snap ->
+                snap.exists() &&
+                    snap.getBoolean("active") == true &&
+                    snap.getString("ownerUid") == expectedOwnerUid
+            }.catch {
+                emit(false)
+            }
+        )
+    }
+
+    suspend fun regenerateInviteCode(
+        userId: String,
+        oldCode: String = "",
+        oldToken: String = "",
+        businessName: String = "OMZOO Operations",
+        mode: BusinessMode = BusinessMode.SECURITY,
+        brand: ShopBrand = ShopBrand.ICECREAM
+    ): Result<Pair<String, String>> {
+        var docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            if (oldCode.isNotBlank()) {
+                runCatching { db.collection("invites").document(oldCode.trim()).delete().await() }
+            }
+            if (oldToken.isNotBlank()) {
+                runCatching { db.collection("invites").document(oldToken.trim().uppercase()).delete().await() }
+            }
+            val newCode = generateOwnerCode()
+            val newToken = generateInviteToken()
+            val ref = userDoc(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "ownerCode" to newCode,
+                    "inviteLinkToken" to newToken,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            syncInviteDocs(
+                ownerUid = uid,
+                ownerCode = newCode,
+                inviteToken = newToken,
+                businessName = businessName,
+                mode = mode,
+                brand = brand
+            )
+            Result.success(Pair(newCode, newToken))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
         }
     }
 }
